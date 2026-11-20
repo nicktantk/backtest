@@ -1,0 +1,2 @@
+date,status,stock_feed,opt_feed,started,options_level,gap_universe_n,tsla_n,tsla_up,tsla_dn,tsla_dir,tsla_sig9,tsla_sig11,tsla_sig12,gap_sig,tsla_contract,tsla_expiry,tsla_strike,tsla_delta,tsla_iv,tsla_bid,tsla_ask,tsla_mid,tsla_spot,tsla_underlying,live_rule
+2026-11-20,shadow_only,iex,indicative,2026-11-20T10:59:59.066341-05:00,3,299,15,9,6,1,1,0,0,0,TSLA261125C00365000,2026-11-25,365.0,0.4939,0.5932,9.25,9.68,9.465,366.8,TSLA,
