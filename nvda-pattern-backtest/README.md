@@ -1,8 +1,24 @@
 # NVDA pattern-match backtest
 
-**Verdict: no edge.** Nearest-neighbour pattern matching across 18 semis does not predict the open+15m to open+2h direction better than a coin flip, and the -30%/+50% option bracket loses about 5% of premium per trade after costs.
+**Verdict: no edge.** Nearest-neighbour pattern matching across 18 semis does not predict the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 4-5% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
 
-## Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
+## Exact 09:45 -> 11:30 ET, ~2 years of Alpaca 5-min bars (`--mode a5m`)
+
+Bars 2024-10-21 to 2026-11-19 (SIP feed); after the 120-day warm-up, 403 trading days are tested (2025-04-15 to 2026-11-19), 7,188 ticker-days. Walk-forward: neighbours come only from earlier dates.
+
+| Set (corr, 1 neighbour per date, 7+/10 agree) | Trades | Direction hit | p vs 50% | Option win rate | Avg option P&L/trade |
+|---|---|---|---|---|---|
+| All 18 tickers | 2,405 | 49.8% | 0.87 | 35.6% | -4.7% |
+| NVDA only | 136 | 51.5% | 0.80 | 37.5% | -2.5% |
+
+- Rank correlation between predicted and actual move: -0.003 (all), 0.009 (NVDA).
+- Stricter agreement doesn't help: 8/10 hit 50.3% on 732 trades (p=0.91, -4.8%/trade); 9/10 hit 52.9% on 140 trades (p=0.55, -3.9%/trade).
+- Euclidean matching and allowing several neighbours per date: 48.8% to 50.0% hit, -1.9% to -4.6%/trade, no p-value below 0.55. Full table in results/summary_a5m.csv.
+- For scale: "always trade the first 15 minutes' direction" hit 49.5%, and 50.7% of ticker-days went up.
+
+## Earlier tests (yfinance)
+
+### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
 
 | Test | Trades | Direction hit | Option win rate | Avg option P&L/trade |
 |---|---|---|---|---|
@@ -20,7 +36,7 @@ Rank correlation between the neighbours' average outcome and the actual move was
 - Option P&L: Black-Scholes ATM option, 2 trading days to expiry, IV = 1.15x realized vol (min 25%), stop/target checked on each bar's high/low (stop assumed first if both hit, stop assumed to fill at exactly -30%), 2.5% round-trip cost.
 
 ## Limits
-- yfinance gives only ~60 days of 5-min bars, so the exact-timing test is small. Hourly data covers 2 years.
+- yfinance gives only ~60 days of 5-min bars; the Alpaca run above covers the exact timing over ~19 months of tested days.
 - The option model ignores the IV skew and intraday IV changes. Fills at the exact stop are optimistic.
 
 ## Run it
