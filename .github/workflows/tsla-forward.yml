@@ -1,0 +1,60 @@
+name: TSLA forward test (Alpaca paper)
+
+# Two schedules so one run starts at ~09:13 ET in both EST (14:13 UTC) and EDT (13:13 UTC).
+# The script itself only trades from the run that starts between 08:30 and 09:44 ET; the other run
+# just back-fills the evaluation of earlier days and exits. Holidays are skipped via Alpaca's calendar.
+on:
+  schedule:
+    - cron: "13 13 * * 1-5"
+    - cron: "13 14 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "check = account/options check, evaluate = back-fill past days, summary = print tally, run = trade today now"
+        default: check
+        type: choice
+        options: [check, evaluate, summary, run, cron]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tsla-forward
+  cancel-in-progress: false
+
+jobs:
+  forward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      TZ: America/New_York
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Restore trade log from the forward-test-log branch
+        run: |
+          if git fetch -q origin forward-test-log; then git checkout FETCH_HEAD -- forward_test/log || true; fi
+      - name: Run
+        run: python -u forward_test/tsla_forward.py "${{ github.event.inputs.command || 'cron' }}"
+      - name: Save trade log to the forward-test-log branch
+        if: always()
+        run: |
+          [ -d forward_test/log ] || exit 0
+          git config user.name "tsla-forward-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf "$RUNNER_TEMP/log" && cp -r forward_test/log "$RUNNER_TEMP/log"
+          git stash -u -q || true
+          if git fetch -q origin forward-test-log; then git checkout -q -B forward-test-log FETCH_HEAD
+          else git checkout -q --orphan forward-test-log && git rm -rf -q . ; fi
+          rm -rf forward_test/log && mkdir -p forward_test && cp -r "$RUNNER_TEMP/log" forward_test/log
+          git add forward_test/log
+          git diff --cached --quiet && exit 0
+          git commit -q -m "TSLA forward test log $(date +%F)"
+          for i in 1 2 3 4; do git push -q origin forward-test-log && break; sleep $((i*5)); done
