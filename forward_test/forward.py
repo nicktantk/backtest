@@ -1,16 +1,16 @@
 """
-Paper forward test of the two rules that held up in the backtest (nvda-pattern-backtest, PR #2):
+Paper forward test of the gap + heavy volume rule from the backtest (nvda-pattern-backtest, PR #2).
 
-  TSLA candle rule: at 09:45 ET count the 15 one-minute TSLA candles 09:30-09:44 (close > open = up,
-    close < open = down). 11+ up: buy 1 call; 11+ down: buy 1 put. 9+ and 12+ logged as shadows.
   Gap rule (gap_scan.py, frozen gap >= 7%, rvol >= 0.30): universe = top 300 of the pool
     (gap_pool.txt) by 20-day average dollar volume as of the prior close, prior close >= $10.
     gap  = today's open / prior close - 1, |gap| >= 7%
     rvol = 09:30-09:44 volume / average DAILY volume of the prior 20 sessions, >= 0.30
-           (a normal first 15 min is ~8-10% of a day, so 0.30 is ~3x normal)
+           (a normal first 15 min is ~4-9% of a day, so 0.30 is ~3-7x normal)
     the 09:30 -> 09:45 move has the same sign as the gap; rank by |gap| x rvol, top 1.
-  At most one trade a day: TSLA takes the day when both fire (as in the backtest); the other is
-  logged as a shadow and evaluated the next morning from option bars.
+    Gap up: buy calls; gap down: buy puts.
+  Size: whole contracts worth up to 10% of paper account equity; skipped if one contract costs more.
+  TSLA candle count (11+ of 15 one-minute candles 09:30-09:44, plus 9+ / 12+) is logged as a shadow
+  signal only, with no orders, and evaluated the next morning from option bars.
 
   Contract: nearest expiry at least 2 trading days out (the backtest modelled 2 trading days),
   delta closest to 0.50. Entry: limit at mid, stepped toward the ask each minute until 09:50.
@@ -34,6 +34,7 @@ assert TRADE_URL == "https://paper-api.alpaca.markets", "this forward test must 
 TSLA_N, TSLA_SHADOW = 11, (9, 12)
 GAP_MIN, RVOL_MIN, TOPN, MINPX = 0.07, 0.30, 300, 10.0
 TP, SL = 0.50, -0.30
+SIZE_PCT = 0.10                    # each trade buys whole contracts worth up to 10% of paper equity; skipped if 1 contract costs more
 EXIT_AT, ENTRY_GIVE_UP, POLL_S = dtime(11, 30), dtime(9, 50), 10
 OPT_FEED = os.environ.get("ALPACA_OPTIONS_FEED", "indicative")
 STOCK_FEED = os.environ.get("ALPACA_STOCK_FEED", "iex")
@@ -93,14 +94,6 @@ def tick_round(px, up, coarse=False):
     n = px / tick
     n = math.ceil(n - 1e-9) if up else math.floor(n + 1e-9)
     return round(max(n, 1) * tick, 2)
-
-def submit_limit(sym, side, px_raw, up):
-    """Limit order at the finest valid tick; retry on a coarser tick if Alpaca rejects the increment."""
-    try:
-        px = tick_round(px_raw, up); return submit(sym, side, "limit", px), px
-    except RuntimeError as e:
-        if "422" not in str(e) and "increment" not in str(e).lower(): raise
-        px = tick_round(px_raw, up, coarse=True); return submit(sym, side, "limit", px), px
 
 def ncdf(x): return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 def bs(Sx, K, T, sig, call):
@@ -283,10 +276,18 @@ def gap_scan(d, U, feed=STOCK_FEED):
 
 
 # ---------------------------------------------------------------- orders
-def submit(sym, side, typ, limit=None):
-    body = {"symbol": sym, "qty": "1", "side": side, "type": typ, "time_in_force": "day"}
+def submit(sym, side, typ, limit=None, qty=1):
+    body = {"symbol": sym, "qty": str(int(qty)), "side": side, "type": typ, "time_in_force": "day"}
     if limit is not None: body["limit_price"] = f"{limit:.2f}"
-    o = trade("POST", "/v2/orders", json=body); order_log(o, f"submit {side} {typ} {limit}"); return o
+    o = trade("POST", "/v2/orders", json=body); order_log(o, f"submit {side} {qty} {typ} {limit}"); return o
+
+def submit_limit(sym, side, px_raw, up, qty=1):
+    """Limit order at the finest valid tick; retry on a coarser tick if Alpaca rejects the increment."""
+    try:
+        px = tick_round(px_raw, up); return submit(sym, side, "limit", px, qty), px
+    except RuntimeError as e:
+        if "422" not in str(e) and "increment" not in str(e).lower(): raise
+        px = tick_round(px_raw, up, coarse=True); return submit(sym, side, "limit", px, qty), px
 
 def get_order(oid): return trade("GET", f"/v2/orders/{oid}")
 
@@ -301,52 +302,73 @@ def wait_fill(oid, secs):
         if o["status"] in ("filled", "canceled", "expired", "rejected") or time.time() >= end: return o
         time.sleep(2)
 
-def enter(rec, sym):
+def settle(o):
+    """Wait, cancel what is left, and return (filled qty, avg price) of an order."""
+    if o["status"] not in ("filled", "canceled", "expired", "rejected"):
+        cancel(o["id"]); time.sleep(1); o = get_order(o["id"])
+    q = int(float(o.get("filled_qty") or 0))
+    return q, (float(o["filled_avg_price"]) if q else 0.0)
+
+def enter(rec, sym, budget):
+    """Buy as many whole contracts as fit in `budget` dollars: limit at mid, stepped toward the ask once a
+    minute until 09:50. Skips the trade if one contract costs more than the budget."""
     d = date.fromisoformat(rec["date"]); rec["entry_attempts"] = []
+    got, cost = 0, 0.0
     for frac in (0.0, 0.25, 0.5, 1.0):
         if now_et() >= at_et(d, ENTRY_GIVE_UP): break
         q = opt_quote(sym)
         if not q: time.sleep(5); continue
-        o, px = submit_limit(sym, "buy", q["mid"] + frac * (q["ask"] - q["mid"]), up=True)
-        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"], limit=px)); save_day(rec)
-        o = wait_fill(o["id"], 60)
-        if o["status"] != "filled":
-            cancel(o["id"]); time.sleep(1); o = get_order(o["id"])
-        if o["status"] == "filled" or float(o.get("filled_qty") or 0) > 0:
-            rec.update(entry_order=o["id"], entry_fill=float(o["filled_avg_price"]), entry_fill_time=o.get("filled_at"), entry_limit=px)
-            return True
-    rec["status"] = "no_fill"; return False
+        px_raw = q["mid"] + frac * (q["ask"] - q["mid"])
+        n = int((budget - cost) // (tick_round(px_raw, up=True) * 100))
+        if n < 1:
+            if got == 0:
+                rec.update(status="skip_size", note=f"1 contract ${tick_round(px_raw, up=True) * 100:,.0f} > budget ${budget:,.0f}")
+                return False
+            break
+        o, px = submit_limit(sym, "buy", px_raw, up=True, qty=n)
+        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"], limit=px, qty=n)); save_day(rec)
+        f, avg = settle(wait_fill(o["id"], 60))
+        got += f; cost += f * avg * 100
+        if f == n: break
+    if got == 0:
+        rec["status"] = "no_fill"; return False
+    rec.update(qty=got, entry_fill=round(cost / got / 100, 4), entry_cost=round(cost, 2),
+               entry_fill_time=now_et().strftime("%H:%M:%S"))
+    return True
 
 def exit_position(rec, sym, reason, trig_mid):
     rec.update(exit_reason=reason, exit_trigger_mid=trig_mid, exit_trigger_time=now_et().strftime("%H:%M:%S"))
-    try:
-        o = submit(sym, "sell", "market")
-    except Exception as e:
-        log("market sell failed, using limit at bid", e)
-        q = opt_quote(sym)
-        if not q: raise
-        o, _ = submit_limit(sym, "sell", q["bid"], up=False)
-    o = wait_fill(o["id"], 120)
-    if o["status"] != "filled":
-        cancel(o["id"]); time.sleep(1); o2 = get_order(o["id"])
-        if o2["status"] == "filled": o = o2
-        else:
-            q = opt_quote(sym)
-            o = wait_fill(submit_limit(sym, "sell", max(q["bid"] * 0.95, 0.01), up=False)[0]["id"], 120)
-    rec["exit_order"] = o["id"]
-    if o["status"] == "filled":
-        rec.update(exit_fill=float(o["filled_avg_price"]), exit_fill_time=o.get("filled_at"), status="closed")
+    left, value = rec["qty"], 0.0
+    for step in ("market", "bid", "bid95"):
+        if left <= 0: break
+        try:
+            if step == "market":
+                o = submit(sym, "sell", "market", qty=left)
+            else:
+                q = opt_quote(sym)
+                if not q: continue
+                o, _ = submit_limit(sym, "sell", q["bid"] * (0.95 if step == "bid95" else 1), up=False, qty=left)
+        except Exception as e:
+            log("sell failed", step, e); continue
+        f, avg = settle(wait_fill(o["id"], 120))
+        left -= f; value += f * avg * 100
+    sold = rec["qty"] - left
+    if sold:
+        rec.update(exit_fill=round(value / sold / 100, 4), exit_fill_time=now_et().strftime("%H:%M:%S"))
         rec["pnl_live"] = round(rec["exit_fill"] / rec["entry_fill"] - 1, 4)
-    else:
-        rec["status"] = "EXIT_NOT_FILLED_CHECK_ACCOUNT"
+        rec["pnl_usd"] = round(value - rec["entry_fill"] * sold * 100, 2)
+    rec["status"] = "closed" if left == 0 else "EXIT_NOT_FILLED_CHECK_ACCOUNT"
+    rec["qty_unsold"] = left
 
-def manage(rec, sym, label):
+def manage(rec, sym, label, budget):
     d = date.fromisoformat(rec["date"])
     rec["status"] = "entering"; save_day(rec)
-    if not enter(rec, sym):
-        save_day(rec); tg(f"{label}: no fill by 09:50, no trade."); return
+    if not enter(rec, sym, budget):
+        save_day(rec)
+        tg(f"{label}: no trade ({rec.get('note') or 'no fill by 09:50'})."); return
     rec["status"] = "open"; save_day(rec); fill = rec["entry_fill"]
-    tg(f"BOUGHT 1 {sym} at ${fill:.2f} ({label}).\nMid at signal ${rec.get('live_mid_0945')}. Exits: +50% ${fill * 1.5:.2f} / -30% ${fill * 0.7:.2f} / 11:30.")
+    tg(f"BOUGHT {rec['qty']} x {sym} at ${fill:.2f} = ${rec['entry_cost']:,.0f} ({label}, budget ${budget:,.0f} = 10% of equity).\n"
+       f"Mid at signal ${rec.get('live_mid_0945')}. Exits: +50% ${fill * 1.5:.2f} / -30% ${fill * 0.7:.2f} / 11:30 ET.")
     try:
         while True:
             t = now_et(); q = opt_quote(sym)
@@ -367,10 +389,10 @@ def manage(rec, sym, label):
     finally:
         save_day(rec)
         if rec.get("exit_fill"):
-            tg(f"SOLD 1 {sym} at ${rec['exit_fill']:.2f} ({rec['exit_reason']}, {rec['exit_trigger_time']} ET).\n"
-               f"P&L {pct(rec['pnl_live'])} = ${(rec['exit_fill'] - fill) * 100:+.0f} per contract.")
-        elif rec.get("status") == "EXIT_NOT_FILLED_CHECK_ACCOUNT":
-            tg(f"ERROR: exit order for {sym} did not fill. Check the paper account.")
+            tg(f"SOLD {rec['qty'] - rec.get('qty_unsold', 0)} x {sym} at ${rec['exit_fill']:.2f} ({rec['exit_reason']}, {rec['exit_trigger_time']} ET).\n"
+               f"P&L {pct(rec['pnl_live'])} = ${rec['pnl_usd']:+,.0f}.")
+        if rec.get("status") == "EXIT_NOT_FILLED_CHECK_ACCOUNT":
+            tg(f"ERROR: {rec.get('qty_unsold', '?')} x {sym} not sold. Check the paper account.")
 
 
 # ---------------------------------------------------------------- the trading day
@@ -401,7 +423,7 @@ def run_day():
         U = {}; rec["gap_universe_n"] = 0; tg(f"ERROR building gap universe: {e}")
     save_day(rec)
     tg(f"Forward test running for {d:%a %d %b}. Paper account {acct.get('status')}, options level {lvl}"
-       f"{'' if can_trade else ' (CANNOT TRADE OPTIONS)'}. Gap universe {len(U)} names. Signals at 09:45 ET.")
+       f"{'' if can_trade else ' (CANNOT TRADE OPTIONS)'}. Gap rule only, {SIZE_PCT:.0%} of equity per trade (${SIZE_PCT * float(acct.get('equity') or 0):,.0f} today). Universe {len(U)} names. Signals at 09:45 ET.")
 
     sleep_until(at_et(d, dtime(9, 45, 3)))
     # ---- TSLA candle count
@@ -427,10 +449,8 @@ def run_day():
     save_day(rec)
 
     # ---- contracts for every rule that fired (live and shadow), one trade a day: TSLA first
-    picks = []
-    if rec["tsla_sig9"]: picks.append(("tsla", "TSLA", rec["tsla_dir"]))
-    for c in C[:3]:                      # if the top gap name has no usable options, fall back to the next
-        picks.append(("gap", c["sym"], 1 if c["gap"] > 0 else -1))
+    picks = [("gap", c["sym"], 1 if c["gap"] > 0 else -1) for c in C[:3]]   # top gap name; next one if it has no usable options
+    if rec["tsla_sig9"]: picks.append(("tsla", "TSLA", rec["tsla_dir"]))       # shadow only, logged for comparison
     got = set()
     for rule, und, dirn in picks:
         if rule in got: continue
@@ -442,10 +462,10 @@ def run_day():
             quote_log(d, [now_et().strftime("%H:%M:%S"), k["contract"], k["bid"], k["ask"], k["mid"], "", "", f"{rule} signal"])
         except Exception as e:
             rec[f"{rule}_contract_error_{und}"] = str(e)[:200]
-    live = "tsla" if rec["tsla_sig11"] and "tsla" in got else ("gap" if "gap" in got else None)
+    live = "gap" if "gap" in got else None
     rec["live_rule"] = live
     lines = [f"09:45 signals {d:%a %d %b}:",
-             f"TSLA candles {up} up / {dn} down of {n}" + (f" -> {'CALL' if tdir > 0 else 'PUT'} ({'11+ live' if rec['tsla_sig11'] else '9+ shadow only'})" if rec["tsla_sig9"] else " -> no signal")]
+             f"TSLA candles {up} up / {dn} down of {n}" + (f" -> {'call' if tdir > 0 else 'put'} ({'11+' if rec['tsla_sig11'] else '9+'}, shadow only, not traded)" if rec["tsla_sig9"] else " (shadow only)")]
     if C:
         g = C[0]
         lines.append(f"Gap: {g['sym']} gap {g['gap']:+.1%}, first 15 min {g['m15']:+.1%}, opening volume {g['rvol']:.2f}x 20d avg daily "
@@ -455,8 +475,7 @@ def run_day():
         lines.append("Gap: no stock passed (7%+ gap, 0.30x daily volume in first 15 min, move agrees)")
     if live:
         k = {f: rec.get(f"{live}_{f}") for f in ("contract", "bid", "ask", "mid", "delta")}
-        lines.append(f"LIVE: {live.upper()} -> {k['contract']} bid {k['bid']} / ask {k['ask']}, delta {k['delta']}")
-        if live == "tsla" and "gap" in got: lines.append("Gap pick logged as a shadow (TSLA takes the day).")
+        lines.append(f"TRADE: {k['contract']} bid {k['bid']} / ask {k['ask']}, delta {k['delta']}; sizing at {SIZE_PCT:.0%} of equity")
     else:
         lines.append("No trade today.")
     tg("\n".join(lines))
@@ -467,8 +486,11 @@ def run_day():
         rec.update(status="signal_late_start", note="started too late to enter"); save_day(rec); return
     if not can_trade:
         rec.update(status="signal_not_traded", note=f"account cannot buy options (level {lvl})"); save_day(rec); return
-    rec.update(live_contract=rec[f"{live}_contract"], live_underlying=rec[f"{live}_underlying"], live_mid_0945=rec[f"{live}_mid"])
-    manage(rec, rec["live_contract"], f"{live.upper()} rule")
+    eq = float(trade("GET", "/v2/account").get("equity") or 0)
+    budget = round(SIZE_PCT * eq, 2)
+    rec.update(live_contract=rec[f"{live}_contract"], live_underlying=rec[f"{live}_underlying"], live_mid_0945=rec[f"{live}_mid"],
+               equity=eq, budget=budget)
+    manage(rec, rec["live_contract"], f"gap rule, {rec['live_underlying']}", budget)
 
 
 # ---------------------------------------------------------------- next-day evaluation
@@ -544,11 +566,12 @@ def summary(since=None, quiet=False):
         return f"{len(v)} trades, {sum(x > 0 for x in v)} up, avg {sum(v) / len(v):+.1%}" if v else "0 trades"
     L = [f"Days logged: {len(days)}" + (f" ({days[0]['date']} to {days[-1]['date']})" if days else "")]
     live = [r for r in days if r.get("entry_fill")]
-    L.append(f"Live paper trades: {agg(live, 'pnl_live')}")
-    for rule in ("tsla", "gap"):
-        lv = [r for r in live if r.get("live_rule") == rule]
-        L.append(f"  {rule.upper()}: live {agg(lv, 'pnl_live')} | model {agg(lv, f'{rule}_pnl_model')}")
-    for lab, key, rule in (("TSLA 9+", "tsla_sig9", "tsla"), ("TSLA 11+", "tsla_sig11", "tsla"), ("TSLA 12+", "tsla_sig12", "tsla"), ("Gap", "gap_sig", "gap")):
+    usd = sum(r.get("pnl_usd") or 0 for r in live)
+    L.append(f"Gap rule paper trades: {agg(live, 'pnl_live')}, ${usd:+,.0f} total")
+    L.append(f"  same trades, backtest model: {agg(live, 'gap_pnl_model')}")
+    sk = [r for r in days if r.get("status") == "skip_size"]
+    if sk: L.append(f"  skipped (1 contract > 10% of equity): {len(sk)}")
+    for lab, key, rule in (("Gap", "gap_sig", "gap"), ("TSLA 9+ (shadow)", "tsla_sig9", "tsla"), ("TSLA 11+ (shadow)", "tsla_sig11", "tsla"), ("TSLA 12+ (shadow)", "tsla_sig12", "tsla")):
         rows = [r for r in days if r.get(key)]
         L.append(f"{lab} signals {len(rows)}: option bars {agg(rows, f'{rule}_pnl_bars')} | model {agg(rows, f'{rule}_pnl_model')}")
     for rule in ("tsla", "gap"):
