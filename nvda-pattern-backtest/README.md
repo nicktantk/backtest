@@ -79,9 +79,9 @@ The TSLA candle result above was picked out of ~300 tries, so it was re-tested, 
 |---|---|---|---|---|---|---|---|
 | 9+ of 15 | 1,066 | 49.4% | 0.74 | 40.4% | -1.6% | 0.10 | 2 of 9 |
 | 11+ of 15 (the TSLA rule) | 181 | 54.1% | 0.30 | 47.5% | +4.1% | 0.11 | 7 of 9 |
-| 12+ of 15 | 50 | 62.0% | 0.12 | 52.0% | +9.7% | 0.05 | 5 of 8 |
+| 12+ of 15 | 50 | 62.0% | 0.12 | 52.0% | +9.7% | 0.05 | 6 of 8 |
 
-The rule held up in direction (positive) but at about a third of the strength found in 2024-26 (+4.1% vs +12.4% per trade, 54% vs 67% hit), and on its own it is not statistically significant. The median trade lost 3.4%; the average is positive because winners (+50% target) outnumber stops more often than in other names. Fading it lost 7.8% per trade. Pooling both periods (241 trades): 57.3% hit (p = 0.03), +6.1% per trade (p = 0.005). Read this as a possible small effect in TSLA specifically, not a proven one: the option model uses an IV proxy, and real TSLA option prices on strong-trend mornings are likely richer than modelled, which would eat into a +4% edge. The next step would be paper trading with real option quotes.
+The rule held up in direction (positive) but at about a third of the strength found in 2024-26 (+4.1% vs +12.4% per trade, 54% vs 67% hit), and on its own it is not statistically significant. The median trade lost 3.4%; the average is positive because a +50% target win is bigger than a -30% stop loss and 33% of trades hit the target vs 37% the stop. Fading it lost 7.8% per trade. Pooling both periods (241 trades): 57.3% hit (p = 0.03), +6.1% per trade (p = 0.005). Read this as a possible small effect in TSLA specifically, not a proven one: the option model uses an IV proxy, and real TSLA option prices on strong-trend mornings are likely richer than modelled, which would eat into a +4% edge. The next step would be paper trading with real option quotes.
 
 ## Earlier tests (yfinance)
 
