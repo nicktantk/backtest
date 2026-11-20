@@ -50,6 +50,27 @@ Count the 15 one-minute candles from 09:30 to 09:44. If more than 10 closed up, 
 
 Fading the signal is no better (48.6% to 49.5% hit across all tickers, -3.9% to -4.6% per trade). NVDA's small positive numbers are 55 and 17 trades with p = 0.28 and 0.33; the same rule on all 18 tickers is at 51% and loses money, so this is very likely luck. Full table: results/summary_candles.csv.
 
+## High option-volume names (`--liquid`)
+
+Same two opening-move tests on 22 names with heavy option volume: SPY, QQQ, IWM, TSLA, AAPL, META, AMZN, MSFT, GOOGL, NFLX, PLTR, COIN, MSTR, HOOD, SOFI, BAC, JPM, XOM, UBER, BABA, NVDA, AMD. Alpaca SIP daily, 5-min and 1-min bars, ~2 years (500 days for the 15-min test, 523 for the candle count).
+
+| Rule | Trades | Direction hit | p (hit) | Option win | Avg P&L/trade | TP / SL / time exit |
+|---|---|---|---|---|---|---|
+| Follow first 15 min | 10,975 | 49.8% | 0.65 | 37.7% | -4.0% | 19% / 38% / 44% |
+| Follow, big move + VWAP | 3,716 | 48.5% | 0.07 | 38.1% | -3.7% | 23% / 44% / 33% |
+| Fade first 15 min | 10,975 | 50.0% | 1.00 | 37.1% | -4.3% | 18% / 38% / 44% |
+| Fade, big move + VWAP | 3,716 | 51.3% | 0.13 | 39.7% | -2.4% | 23% / 42% / 35% |
+| Candles 9+ of 15, follow | 6,603 | 51.2% | 0.05 | 38.7% | -3.3% | 20% / 38% / 43% |
+| Candles 11+ of 15, follow | 1,295 | 52.5% | 0.08 | 40.4% | -1.9% | 22% / 38% / 40% |
+| Candles 12+ of 15, follow | 403 | 50.9% | 0.77 | 38.7% | -3.3% | 23% / 43% / 33% |
+| Candles 11+ of 15, fade | 1,295 | 47.5% | 0.08 | 34.9% | -5.3% | 18% / 41% / 41% |
+
+The candle count leans slightly toward continuation in this universe (51-52.5% hit), but not enough to pay for the option bracket and costs: every all-ticker row loses money.
+
+**Per ticker** (results/*_liquid_per_ticker.csv): 308 ticker x rule combinations were tested. Only two were positive with p < 0.05, about what chance alone produces:
+- TSLA, candles 11+ of 15, follow: 60 trades, 66.7% hit, +12.4% per trade (p = 0.003). It held in both halves of the period (2025: 61% hit, +12.6%; 2026: 69%, +14.0%), but the 9+ version was flat (-0.5%) and 12+ had only 16 trades. With ~300 tries, a p of 0.003 is not convincing (Bonferroni-adjusted p ~ 0.9). Worth paper trading forward, not trading on.
+- META, fade big move + VWAP: 176 trades, 54.5% hit, +5.4% per trade (p = 0.04). Same caveat.
+
 ## Earlier tests (yfinance)
 
 ### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
@@ -84,4 +105,6 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python backtest.py --mode a5m
     python momentum.py              # first-15-min momentum / fade with the bracket
     python fetch_alpaca.py --tf 1Min && python momentum.py --candles   # 1-min candle count
+    # high option-volume names: fetch --universe liquid with --tf 1Day, 5Min and 1Min, then
+    python momentum.py --liquid; python momentum.py --liquid --candles
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.

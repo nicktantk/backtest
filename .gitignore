@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 nvda-pattern-backtest/data/*_a5m.csv
 nvda-pattern-backtest/data/*_a1m.csv
+nvda-pattern-backtest/data_liquid/

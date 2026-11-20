@@ -20,7 +20,7 @@ Candle-count mode (python momentum.py --candles; needs fetch_alpaca.py --tf 1Min
   buy a call at 09:45, if at least N closed down buy a put, else no trade.
   N = 9, 11 (i.e. more than 10) and 12. Days missing any of the 15 candles are skipped.
 
-Usage:  python momentum.py [--candles]
+Usage:  python momentum.py [--candles] [--liquid]
 """
 import sys
 import glob, os, math
@@ -28,7 +28,9 @@ import numpy as np, pandas as pd
 from scipy.stats import norm, binomtest, ttest_1samp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
+LIQ = "--liquid" in sys.argv                     # high option-volume universe (fetch_alpaca.py --universe liquid)
+DATA = os.path.join(HERE, "data_liquid" if LIQ else "data")
+SFX = "_liquid" if LIQ else ""
 TP, STOP, COST, DTE, IV_MULT, IV_FLOOR = 0.50, -0.30, 0.025, 2, 1.15, 0.25
 BAR_YR = (5 / 60 / 6.5) / 252          # one 5-min bar in years
 
@@ -83,6 +85,13 @@ def stats(T, label):
                 tp=round((T.exit == "TP").mean(), 3), sl=round((T.exit == "SL").mean(), 3),
                 time=round((T.exit == "TIME").mean(), 3))
 
+def per_ticker(T, keys, name):
+    """Per-ticker stats for each variant; p-values are NOT corrected for the number of tickers x variants tried."""
+    out = []
+    for k, g in T.groupby(keys + ["ticker"]):
+        st = stats(g, "/".join(map(str, k))); out.append(st)
+    P_ = pd.DataFrame(out); P_.to_csv(f"{HERE}/results/{name}{SFX}_per_ticker.csv", index=False); return P_
+
 def candles():
     rows = []
     for f in sorted(glob.glob(f"{DATA}/*_a1m.csv")):
@@ -116,8 +125,9 @@ def run_candles():
     S = pd.DataFrame(out); pd.set_option("display.width", 250); print(S.to_string(index=False))
     print("tested", df.date.min(), "->", df.date.max(), df.date.nunique(), "days;", "up/down candle split",
           round(df.up.sum()/(df.up.sum()+df.dn.sum()), 3))
-    S.to_csv(f"{HERE}/results/summary_candles.csv", index=False)
-    pd.concat(allT).drop(columns=["path"]).to_csv(f"{HERE}/results/trades_candles.csv", index=False)
+    S.to_csv(f"{HERE}/results/summary_candles{SFX}.csv", index=False)
+    pd.concat(allT).drop(columns=["path"]).to_csv(f"{HERE}/results/trades_candles{SFX}.csv", index=False)
+    per_ticker(pd.concat(allT), ["N", "mode"], "candles")
 
 if __name__ == "__main__" and "--candles" in sys.argv:
     run_candles()
@@ -148,5 +158,8 @@ elif __name__ == "__main__":
         allT.append(T)
     S = pd.DataFrame(out); pd.set_option("display.width", 250); print(S.to_string(index=False))
     print("tested", df.date.min(), "->", df.date.max(), df.date.nunique(), "days")
-    S.to_csv(f"{HERE}/results/summary_momentum.csv", index=False)
-    pd.concat(allT).drop(columns=["path"]).to_csv(f"{HERE}/results/trades_momentum.csv", index=False)
+    S.to_csv(f"{HERE}/results/summary_momentum{SFX}.csv", index=False)
+    pd.concat(allT).drop(columns=["path"]).to_csv(f"{HERE}/results/trades_momentum{SFX}.csv", index=False)
+    A = pd.concat(allT); A["filt"] = "all"
+    B = A[A.big].assign(filt="size"); C = A[A.vwap_ok].assign(filt="vwap"); D = A[A.big & A.vwap_ok].assign(filt="size+vwap")
+    per_ticker(pd.concat([A, B, C, D]), ["mode", "filt"], "momentum")

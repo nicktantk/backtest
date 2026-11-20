@@ -12,8 +12,9 @@ Usage:  python fetch_alpaca.py [--years 2] [--feed sip|iex] [--tf 5Min|1Min]
 import argparse, os, time, datetime as dt
 import pandas as pd, requests
 
+LIQUID = ["SPY","QQQ","IWM","TSLA","AAPL","META","AMZN","MSFT","GOOGL","NFLX","PLTR","COIN","MSTR","HOOD","SOFI","BAC","JPM","XOM","UBER","BABA","NVDA","AMD"]
 TICKERS = ["NVDA","AMD","AVGO","TSM","MU","SMCI","SOXX","QCOM","INTC","MRVL","ARM","AMAT","LRCX","KLAC","TXN","ON","MPWR","ADI"]
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+HERE = os.path.dirname(os.path.abspath(__file__))
 URL = "https://data.alpaca.markets/v2/stocks/{sym}/bars"
 
 def fetch(sym, start, end, feed, s, tf="5Min"):
@@ -32,19 +33,25 @@ def fetch(sym, start, end, feed, s, tf="5Min"):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--years", type=float, default=2); ap.add_argument("--feed", default="sip")
-    ap.add_argument("--tf", default="5Min", help="5Min (default) or 1Min; 1Min keeps only 09:30-09:44 bars -> data/*_a1m.csv")
+    ap.add_argument("--tf", default="5Min", help="5Min (default), 1Min (keeps only 09:30-09:44 bars -> *_a1m.csv) or 1Day (-> *_1d.csv)")
+    ap.add_argument("--universe", default="semis", choices=["semis", "liquid"], help="liquid = high option-volume names, written to data_liquid/")
     a = ap.parse_args()
     s = requests.Session()
     s.headers.update({"APCA-API-KEY-ID": os.environ["ALPACA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["ALPACA_API_SECRET_KEY"]})
     end = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)
     start = end - dt.timedelta(days=int(365 * a.years) + 30)   # +30d warm-up for the vol filter / min history
+    if a.tf == "1Day": start -= dt.timedelta(days=60)          # extra history for the 20-day vol
+    OUT = os.path.join(HERE, "data" if a.universe == "semis" else "data_liquid")
     os.makedirs(OUT, exist_ok=True)
-    for t in TICKERS:
+    for t in (TICKERS if a.universe == "semis" else LIQUID):
         b = fetch(t, start.isoformat(), end.isoformat(), a.feed, s, a.tf)
         if not b: print("EMPTY", t); continue
         d = pd.DataFrame(b).rename(columns=dict(t="Datetime", o="Open", h="High", l="Low", c="Close", v="Volume"))
         d["Datetime"] = pd.to_datetime(d["Datetime"], utc=True).dt.tz_convert("America/New_York")
         d = d.set_index("Datetime")[["Open","High","Low","Close","Volume"]]
+        if a.tf == "1Day":
+            d.index = d.index.date; d.index.name = "Date"; d.to_csv(f"{OUT}/{t}_1d.csv")
+            print(t, len(d), d.index[0], "->", d.index[-1]); continue
         hm = d.index.strftime("%H:%M")
         d = d[(hm >= "09:30") & (hm < "16:00")]             # regular hours only, bars labelled by start time
         if a.tf == "1Min":
