@@ -50,6 +50,25 @@ Count the 15 one-minute candles from 09:30 to 09:44. If more than 10 closed up, 
 
 Fading the signal is no better (48.6% to 49.5% hit across all tickers, -3.9% to -4.6% per trade). NVDA's small positive numbers are 55 and 17 trades with p = 0.28 and 0.33; the same rule on all 18 tickers is at 51% and loses money, so this is very likely luck. Full table: results/summary_candles.csv.
 
+## $10,000 account: how much per trade? (`python sizing_sim.py`)
+
+Same trades, $10,000 start, a fixed fraction of the current account per trade (whole contracts, compounding). Gap rule alone vs gap + TSLA. Monte Carlo: 4,000 one-year paths resampled from 2024-26 trade days; "dip below $6k" = touched $6,000 at any point.
+
+| Per trade | Median year-end, modelled | ... gap options 1.5x | ... gap options 2x | Chance of dipping below $6k (1.5x) | Typical worst drawdown (1.5x) |
+|---|---|---|---|---|---|
+| 5% | $13,300 | $11,200 | $10,300 | 0% | -9% |
+| **10%** | **$20,200** | **$13,300** | **$10,700** | **1%** | **-21%** |
+| 15% | $29,700 | $14,800 | $11,100 | 7% | -32% |
+| 20% | $40,100 | $15,800 | $10,900 | 20% | -42% |
+| 30% | $67,500 | $17,000 | $9,200 | 41% | -59% |
+| 50% | $117,900 | $13,500 | $5,100 | 69% | -82% |
+| 100% | $37,900 | $950 | $400 | 94% | -99% |
+
+(Gap rule alone; gap + TSLA is within a few % at every size, see results/sizing_montecarlo.csv.) On the 2016-23 trade pool the best size was 15-20% at modelled prices (median ~$12-13k) and 5-10% at 2x (roughly break-even).
+
+- **10% per trade** is the robust choice: it makes money at all three option-price levels in 2024-26 and rarely touches the $6k floor. 15-20% earns more only if gap-day options are as cheap as modelled.
+- **Dropping the TSLA rule costs almost nothing.** Gap-only was slightly better at modelled prices (median $20.2k vs $20.4k at 10%, $40.1k vs $39.9k at 20%) and slightly worse when gap options are pricier ($13.3k vs $13.7k at 10%, 1.5x). Results: results/sizing_by_year.csv, sizing_montecarlo.csv.
+
 ## $1,000 account, all-in with compounding (`python account_sim.py`)
 
 Combined portfolio as the paper test runs it: each day the TSLA candle rule if it fires, otherwise the gap + volume top pick, at most one trade. Every trade buys as many whole contracts as the account can afford (real unadjusted share prices, split history from Yahoo; dividends ignored); if one contract costs more than the account, the trade is skipped. Each calendar year restarts at $1,000. Gap-trade options are also re-priced at 1.5x and 2x the modelled IV.
@@ -229,4 +248,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python select_oos.py; python plot_select_oos.py   # pick on 2016-23, test 2024-26 (needs data_full/)
     python gap_scan.py fetch; python gap_scan.py run; python plot_gap.py   # gap + volume rule
     python account_sim.py           # $1,000 all-in compounding account
+    python sizing_sim.py            # $10k account, position-size comparison
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
