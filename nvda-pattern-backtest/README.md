@@ -1,6 +1,6 @@
 # NVDA pattern-match backtest
 
-**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters) nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 4-5% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
+**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters) nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 2-7% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
 
 ## Exact 09:45 -> 11:30 ET, ~2 years of Alpaca 5-min bars (`--mode a5m`)
 
