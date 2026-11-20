@@ -31,6 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIQ = "--liquid" in sys.argv                     # high option-volume universe (fetch_alpaca.py --universe liquid)
 DATA = os.path.join(HERE, "data_liquid" if LIQ else "data")
 SFX = "_liquid" if LIQ else ""
+if "--data" in sys.argv:                          # e.g. --data data_tsla_oos (results get suffix _tsla_oos)
+    _d = sys.argv[sys.argv.index("--data") + 1]; DATA = os.path.join(HERE, _d); SFX = "_" + _d.replace("data_", "")
 TP, STOP, COST, DTE, IV_MULT, IV_FLOOR = 0.50, -0.30, 0.025, 2, 1.15, 0.25
 BAR_YR = (5 / 60 / 6.5) / 252          # one 5-min bar in years
 
@@ -119,7 +121,7 @@ def run_candles():
             for who in ["ALL", "NVDA"]:
                 base = df if who == "ALL" else df[df.ticker == "NVDA"]
                 st = stats(T if who == "ALL" else T[T.ticker == "NVDA"], f"candles>={N}/{mode} {who}")
-                st["eligible_days"] = len(base); st["fire_rate"] = round(st["trades"] / len(base), 3)
+                st["eligible_days"] = len(base); st["fire_rate"] = round(st["trades"] / len(base), 3) if len(base) else None
                 out.append(st)
             allT.append(T)
     S = pd.DataFrame(out); pd.set_option("display.width", 250); print(S.to_string(index=False))

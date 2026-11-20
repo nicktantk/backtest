@@ -1,0 +1,13 @@
+set,trades,hit,p_hit,opt_win,avg_pnl,p_pnl,tp,sl,time,eligible_days,fire_rate
+candles>=9/follow ALL,1066,0.494,0.736,0.404,-0.0163,0.101,0.242,0.397,0.361,2189,0.487
+candles>=9/follow NVDA,0,,,,,,,,,0,
+candles>=9/fade ALL,1066,0.502,0.927,0.381,-0.0415,0.0,0.205,0.435,0.359,2189,0.487
+candles>=9/fade NVDA,0,,,,,,,,,0,
+candles>=11/follow ALL,181,0.541,0.298,0.475,0.0407,0.114,0.326,0.365,0.309,2189,0.083
+candles>=11/follow NVDA,0,,,,,,,,,0,
+candles>=11/fade ALL,181,0.453,0.234,0.331,-0.078,0.001,0.177,0.492,0.331,2189,0.083
+candles>=11/fade NVDA,0,,,,,,,,,0,
+candles>=12/follow ALL,50,0.62,0.119,0.52,0.097,0.049,0.38,0.26,0.36,2189,0.023
+candles>=12/follow NVDA,0,,,,,,,,,0,
+candles>=12/fade ALL,50,0.38,0.119,0.28,-0.1117,0.012,0.16,0.54,0.3,2189,0.023
+candles>=12/fade NVDA,0,,,,,,,,,0,

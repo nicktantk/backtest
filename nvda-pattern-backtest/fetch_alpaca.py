@@ -35,15 +35,20 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--years", type=float, default=2); ap.add_argument("--feed", default="sip")
     ap.add_argument("--tf", default="5Min", help="5Min (default), 1Min (keeps only 09:30-09:44 bars -> *_a1m.csv) or 1Day (-> *_1d.csv)")
     ap.add_argument("--universe", default="semis", choices=["semis", "liquid"], help="liquid = high option-volume names, written to data_liquid/")
+    ap.add_argument("--tickers", help="comma list, overrides --universe tickers")
+    ap.add_argument("--start", help="YYYY-MM-DD, overrides --years"); ap.add_argument("--end", help="YYYY-MM-DD")
+    ap.add_argument("--out", help="output folder name under this directory")
     a = ap.parse_args()
     s = requests.Session()
     s.headers.update({"APCA-API-KEY-ID": os.environ["ALPACA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["ALPACA_API_SECRET_KEY"]})
     end = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)
     start = end - dt.timedelta(days=int(365 * a.years) + 30)   # +30d warm-up for the vol filter / min history
+    if a.end: end = dt.datetime.fromisoformat(a.end).replace(tzinfo=dt.timezone.utc)
+    if a.start: start = dt.datetime.fromisoformat(a.start).replace(tzinfo=dt.timezone.utc)
     if a.tf == "1Day": start -= dt.timedelta(days=60)          # extra history for the 20-day vol
-    OUT = os.path.join(HERE, "data" if a.universe == "semis" else "data_liquid")
+    OUT = os.path.join(HERE, a.out or ("data" if a.universe == "semis" else "data_liquid"))
     os.makedirs(OUT, exist_ok=True)
-    for t in (TICKERS if a.universe == "semis" else LIQUID):
+    for t in (a.tickers.split(",") if a.tickers else TICKERS if a.universe == "semis" else LIQUID):
         b = fetch(t, start.isoformat(), end.isoformat(), a.feed, s, a.tf)
         if not b: print("EMPTY", t); continue
         d = pd.DataFrame(b).rename(columns=dict(t="Datetime", o="Open", h="High", l="Low", c="Close", v="Volume"))

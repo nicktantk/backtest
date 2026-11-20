@@ -4,3 +4,4 @@ __pycache__/
 nvda-pattern-backtest/data/*_a5m.csv
 nvda-pattern-backtest/data/*_a1m.csv
 nvda-pattern-backtest/data_liquid/
+nvda-pattern-backtest/data_tsla_oos/

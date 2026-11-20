@@ -71,6 +71,18 @@ The candle count leans slightly toward continuation in this universe (51-52.5% h
 - TSLA, candles 11+ of 15, follow: 60 trades, 66.7% hit, +12.4% per trade (p = 0.003). It held in both halves of the period (2025: 61% hit, +12.6%; 2026: 69%, +14.0%), but the 9+ version was flat (-0.5%) and 12+ had only 16 trades. With ~300 tries, a p of 0.003 is not convincing (Bonferroni-adjusted p ~ 0.9). Worth paper trading forward, not trading on.
 - META, fade big move + VWAP: 176 trades, 54.5% hit, +5.4% per trade (p = 0.04). Same caveat.
 
+### TSLA out-of-sample check (2016 to Oct 2024)
+
+The TSLA candle result above was picked out of ~300 tries, so it was re-tested, frozen and unchanged, on TSLA's earlier history that played no part in finding it: Alpaca SIP bars from 2016-02-03 to 2024-10-18 (2,189 days). Run: `python fetch_alpaca.py --tickers TSLA --start 2015-12-01 --end 2024-10-20 --out data_tsla_oos --tf 1Day|5Min|1Min`, then `python momentum.py --candles --data data_tsla_oos`.
+
+| Rule (follow) | Trades | Direction hit | p (hit) | Option win | Avg P&L/trade | p (P&L) | Years with positive avg P&L |
+|---|---|---|---|---|---|---|---|
+| 9+ of 15 | 1,066 | 49.4% | 0.74 | 40.4% | -1.6% | 0.10 | 2 of 9 |
+| 11+ of 15 (the TSLA rule) | 181 | 54.1% | 0.30 | 47.5% | +4.1% | 0.11 | 7 of 9 |
+| 12+ of 15 | 50 | 62.0% | 0.12 | 52.0% | +9.7% | 0.05 | 5 of 8 |
+
+The rule held up in direction (positive) but at about a third of the strength found in 2024-26 (+4.1% vs +12.4% per trade, 54% vs 67% hit), and on its own it is not statistically significant. The median trade lost 3.4%; the average is positive because winners (+50% target) outnumber stops more often than in other names. Fading it lost 7.8% per trade. Pooling both periods (241 trades): 57.3% hit (p = 0.03), +6.1% per trade (p = 0.005). Read this as a possible small effect in TSLA specifically, not a proven one: the option model uses an IV proxy, and real TSLA option prices on strong-trend mornings are likely richer than modelled, which would eat into a +4% edge. The next step would be paper trading with real option quotes.
+
 ## Earlier tests (yfinance)
 
 ### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
