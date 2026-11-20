@@ -1,6 +1,6 @@
 # NVDA pattern-match backtest
 
-**Verdict: no edge.** Nearest-neighbour pattern matching across 18 semis does not predict the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 4-5% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
+**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters) nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 4-5% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
 
 ## Exact 09:45 -> 11:30 ET, ~2 years of Alpaca 5-min bars (`--mode a5m`)
 
@@ -15,6 +15,25 @@ Bars 2024-10-21 to 2026-11-19 (SIP feed); after the 120-day warm-up, 403 trading
 - Stricter agreement doesn't help: 8/10 hit 50.3% on 732 trades (p=0.91, -4.8%/trade); 9/10 hit 52.9% on 140 trades (p=0.55, -3.9%/trade).
 - Euclidean matching and allowing several neighbours per date: 48.8% to 50.0% hit, -1.9% to -4.6%/trade, no p-value below 0.55. Full table in results/summary_a5m.csv.
 - For scale: "always trade the first 15 minutes' direction" hit 49.5%, and 50.7% of ticker-days went up.
+
+## First-15-minute momentum (`python momentum.py`)
+
+Your original rule: at 09:45 ET buy an ATM call if the stock is up from the 09:30 open, a put if down; exit at +50% / -30% (checked bar by bar, a gap through the stop fills at that bar's open, not at -30%), otherwise close at 11:30 ET. Same Alpaca bars, 495 tested days (2024-11-29 to 2026-11-19), same option model with time decay, 2.5% cost.
+
+| Variant | Set | Trades | Direction hit | p (hit) | Option win | Avg P&L/trade | TP / SL / time exit |
+|---|---|---|---|---|---|---|---|
+| Follow, no filter | All | 8,813 | 49.6% | 0.44 | 37.2% | -4.2% | 19% / 39% / 43% |
+| Follow, no filter | NVDA | 495 | 47.7% | 0.32 | 33.1% | -6.7% | 17% / 44% / 39% |
+| Follow, big move (top third) | All | 3,091 | 50.5% | 0.59 | 39.2% | -2.9% | 23% / 43% / 34% |
+| Follow, big move (top third) | NVDA | 162 | 52.5% | 0.58 | 38.9% | -2.5% | 24% / 43% / 33% |
+| Follow, VWAP agrees | All | 7,039 | 49.5% | 0.43 | 37.2% | -4.3% | 19% / 39% / 43% |
+| Follow, VWAP agrees | NVDA | 387 | 47.8% | 0.42 | 33.9% | -6.2% | 18% / 43% / 40% |
+| Follow, big move + VWAP | All | 2,924 | 50.8% | 0.39 | 39.3% | -2.9% | 23% / 43% / 34% |
+| Follow, big move + VWAP | NVDA | 157 | 52.2% | 0.63 | 38.9% | -2.5% | 24% / 43% / 34% |
+| Fade, no filter | All | 8,813 | 50.2% | 0.77 | 37.3% | -4.6% | 18% / 39% / 43% |
+| Fade, no filter | NVDA | 495 | 51.9% | 0.42 | 40.8% | -2.2% | 21% / 37% / 42% |
+
+Every follow and fade variant hits 47% to 52.5% and none is significant (lowest p = 0.24). All-ticker average P&L is negative in every variant (p < 0.001 that it is below zero). Full table incl. fade + filters: results/summary_momentum.csv. The size threshold is set walk-forward from earlier dates only.
 
 ## Earlier tests (yfinance)
 
@@ -48,4 +67,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     # exact 09:45 -> 11:30 timing over ~2 years (free Alpaca account; keys in env vars ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY)
     python fetch_alpaca.py          # writes data/*_a5m.csv
     python backtest.py --mode a5m
+    python momentum.py              # first-15-min momentum / fade with the bracket
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
