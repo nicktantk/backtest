@@ -87,7 +87,7 @@ The rule held up in direction (positive) but at about a third of the strength fo
 
 ![TSLA P&L](charts/tsla_pnl.png)
 
-Original bracket, $1,000 of premium per trade, no compounding: +$14,345 over 240 trades (2016-02 to 2026-11), of which +$6,888 over 180 trades before the period the rule was found in. 2016-2022 was roughly flat (about +$2,100 over 7 years); most of the gain is 2023 onward. Worst drawdown about -$3,700 (late 2023 to early 2024).
+Original bracket, $1,000 of premium per trade, no compounding: +$14,345 over 240 trades (2016-02 to 2026-11), of which +$6,888 over 180 trades before the period the rule was found in. 2016-2022 was roughly flat (about +$2,100 over 7 years); most of the gain is 2023 onward. Worst drawdown about -$2,800 (late 2023 to early 2024).
 
 ### TSLA: tuning the bracket, calls vs puts (`python tsla_bracket.py`)
 
