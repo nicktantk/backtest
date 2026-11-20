@@ -1,0 +1,5 @@
+set,trades,per_month,hit,p_hit,opt_win,avg,p_avg
+agree (trade) 2016-23,591,6.2,0.509,0.681,0.452,0.0369,0.041
+agree (trade) 2024-26,293,8.5,0.502,1.0,0.519,0.0889,0.0
+reverse (for comparison) 2016-23,594,6.3,0.463,0.078,0.418,0.0057,0.721
+reverse (for comparison) 2024-26,298,8.6,0.493,0.862,0.383,-0.0213,0.339

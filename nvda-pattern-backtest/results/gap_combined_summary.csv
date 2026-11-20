@@ -1,0 +1,9 @@
+period,rule,trades,per_month,pct_days_traded,win,avg,dollars
+2016-23,Gap + volume (top 1/day),591,6.2,0.297,0.452,0.0369,21815.0
+2016-23,TSLA candles 11+,147,1.6,0.074,0.483,0.0407,5989.0
+2016-23,"Combined, max 1 trade/day",690,7.3,0.347,0.457,0.0365,25200.0
+2016-23,days both fire,48,,,,,
+2024-26,Gap + volume (top 1/day),293,8.5,0.404,0.519,0.0889,26044.0
+2024-26,TSLA candles 11+,93,2.7,0.128,0.559,0.0899,8357.0
+2024-26,"Combined, max 1 trade/day",347,10.1,0.479,0.522,0.0829,28754.0
+2024-26,days both fire,39,,,,,

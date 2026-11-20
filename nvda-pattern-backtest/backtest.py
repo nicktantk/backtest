@@ -8,9 +8,10 @@ if >= N of the 10 neighbours went the same way from entry to exit.
 
 Two modes:
   5m : entry 09:45 ET, exit 11:30 ET, exact to Nicholas's plan (yfinance: last ~60 days only)
+  a5m: same exact timing on ~2 years of Alpaca 5-min bars (run fetch_alpaca.py first)
   1h : entry 10:30 ET, exit 12:30 ET, coarser but ~2 years of history
 
-Usage:  python backtest.py --mode 5m   |   python backtest.py --mode 1h
+Usage:  python backtest.py --mode 5m | a5m | 1h
 """
 import argparse, glob, os, math
 import numpy as np, pandas as pd
@@ -55,11 +56,11 @@ def load(mode):
         for day, g in ib.groupby("date"):
             if day not in dd.index or g.iloc[0]["hm"] != "09:30": continue
             g = g.set_index("hm"); o = g.loc["09:30", "Open"]
-            if mode == "5m":
+            if mode in ("5m", "a5m"):
                 need = ["09:30","09:35","09:40"]; entry_bar = "09:40"; path = [h for h in g.index if "09:45" <= h <= "11:25"]
             else:
                 need = ["09:30"]; entry_bar = "09:30"; path = [h for h in g.index if "10:30" <= h <= "11:30"]
-            if not all(h in g.index for h in need) or len(path) < (21 if mode == "5m" else 2): continue
+            if not all(h in g.index for h in need) or len(path) < (21 if mode in ("5m", "a5m") else 2): continue
             entry = g.loc[entry_bar, "Close"]
             intr = [g.loc[h, "Close"]/o - 1 for h in need]      # cumulative path from open
             pth = g.loc[path, ["High","Low","Close"]].values / entry - 1
@@ -136,7 +137,7 @@ def summary(R, T, label):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--mode", default="1h")
     a = ap.parse_args()
-    P["MIN_HIST_DAYS"] = 20 if a.mode == "5m" else 120
+    P["MIN_HIST_DAYS"] = 20 if a.mode == "5m" else 120   # a5m (Alpaca, ~2y) uses the same 120-day warm-up as 1h
     out = []
     for metric in ["corr", "euclid"]:
         for dedupe in [True, False]:
