@@ -45,8 +45,8 @@ LOG = os.path.join(HERE, "log")
 DAYS = os.path.join(LOG, "days.jsonl")
 
 S = requests.Session()
-S.headers.update({"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", ""),
-                  "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", "")})
+S.headers.update({"APCA-API-KEY-ID": os.environ.get("ALPACA_API_KEY_ID", "").strip(),     # pasted secrets often
+                  "APCA-API-SECRET-KEY": os.environ.get("ALPACA_API_SECRET_KEY", "").strip()})  # end in a newline
 
 
 # ---------------------------------------------------------------- helpers
@@ -59,12 +59,13 @@ def log(*a): print(now_et().strftime("%H:%M:%S"), *a, flush=True)
 
 def tg(text):
     """Telegram message; silently skipped when the bot secrets are not set."""
-    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip(), (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     log("TG:", text.replace("\n", " | "))
     if not tok or not chat: return
     try:
-        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                      json={"chat_id": chat, "text": text, "disable_web_page_preview": True}, timeout=15)
+        r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                          json={"chat_id": chat, "text": text, "disable_web_page_preview": True}, timeout=15)
+        log("telegram", r.status_code, "ok" if r.ok else r.text[:200])
     except Exception as e:
         log("telegram failed", e)
 
