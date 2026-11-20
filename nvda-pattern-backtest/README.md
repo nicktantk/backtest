@@ -1,6 +1,6 @@
 # NVDA pattern-match backtest
 
-**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters), nor the 1-minute candle count, nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 2-7% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
+**Verdict: mostly no edge, with two leads.** The gap + heavy volume rule (top pick per day) was positive in tuning and stronger on unseen 2024-26 data, and the TSLA candle rule held up out of sample; both still need real option quotes, because the option model likely underprices gap-day options. Otherwise, neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters), nor the 1-minute candle count, nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 2-7% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
 
 ## Exact 09:45 -> 11:30 ET, ~2 years of Alpaca 5-min bars (`--mode a5m`)
 
@@ -49,6 +49,39 @@ Count the 15 one-minute candles from 09:30 to 09:44. If more than 10 closed up, 
 | 12+ of 15 | NVDA | 3% | 17 | 64.7% | 0.33 | 47.1% | +0.5% | 29% / 41% / 29% |
 
 Fading the signal is no better (48.6% to 49.5% hit across all tickers, -3.9% to -4.6% per trade). NVDA's small positive numbers are 55 and 17 trades with p = 0.28 and 0.33; the same rule on all 18 tickers is at 51% and loses money, so this is very likely luck. Full table: results/summary_candles.csv.
+
+## Gap + heavy opening volume, top pick per day (`python gap_scan.py fetch|run`, `python plot_gap.py`)
+
+**Universe:** every stock that was in the S&P 500 at any time since 2016 (including later-removed names, from github.com/fja05680/sp500) plus ~100 high option-volume non-S&P names (universe/extra_tickers.txt); 799 had Alpaca data. Each day the tradable set is the top 300 of that pool by 20-day dollar volume as of the prior close, prior close >= $10. This limits survivorship bias but doesn't remove it: names that were never in the S&P 500 and later delisted are missing, and so are ETFs.
+
+**Rule at 09:45:** opening gap >= G vs prior close; first-15-min volume >= R x the stock's 20-day average *daily* volume (a normal first 15 minutes is roughly 8-10% of a day, so R = 0.30 is ~3x normal); the first 15 minutes move the same way as the gap. Rank by |gap| x relative volume and take only the top name each day. Same option model and +50% / -30% / 11:30 bracket.
+
+**Tuning on 2016-2023 only:** G in {3, 4, 5, 7%}, R in {0.10, 0.15, 0.20, 0.30, 0.40}, requiring >= 4 trades a month. All 20 settings were positive in-sample (+1.0% to +3.7% per trade). Best: **G = 7%, R = 0.30**, frozen and run once on 2024-2026.
+
+| Set | Trades | Per month | Direction hit (11:30) | Option win | Avg P&L/trade | p |
+|---|---|---|---|---|---|---|
+| Gap rule, 2016-23 (tuning) | 591 | 6.2 | 50.9% | 45.2% | +3.7% | 0.04 |
+| **Gap rule, 2024-26 (out of sample)** | **293** | **8.5** | 50.2% | 51.9% | **+8.9%** | <0.001 |
+| First 15 min reverses the gap, 2016-23 | 594 | 6.3 | 46.3% | 41.8% | +0.6% | 0.72 |
+| First 15 min reverses the gap, 2024-26 | 298 | 8.6 | 49.3% | 38.3% | -2.1% | 0.34 |
+
+Checks on the out-of-sample picks:
+- **Direction matters:** the same picks traded the other way lost 6.5% per trade (2016-23: -0.4%). The stock moved +0.24% on average in the trade's favour by 11:30, but the gain comes mostly from hitting the +50% target early; by 11:30 it's a coin flip (50.2%).
+- **Option pricing is the big risk.** The model prices options at 1.15x the stock's last-20-day volatility, but on a 7%+ news gap real options are usually much pricier. Re-priced at 1.5x the normal IV it falls to +3.9% per trade, and at 2x to +1.4%. Real quotes would decide this.
+- Taking every 3%+ gap in the universe instead of the top pick loses money (-3.4% per trade in 2024-26), so the ranking and filters are doing the work.
+
+**Combined with the TSLA candle rule** (max one trade a day; TSLA takes the day when both fire, which happened on 39 days in 2024-26):
+
+| Period | Rule | Trades | Per month | Days with a trade | Avg/trade | $ at $1,000/trade |
+|---|---|---|---|---|---|---|
+| 2024-26 | Gap rule | 293 | 8.5 | 40% | +8.9% | +$26,044 |
+| 2024-26 | TSLA 11+ | 93 | 2.7 | 13% | +9.0% | +$8,357 |
+| 2024-26 | Combined | 347 | 10.1 | 48% | +8.3% | +$28,754 |
+| 2016-23 | Combined | 690 | 7.3 | 35% | +3.7% | +$25,200 |
+
+![Gap rule and TSLA](charts/gap_combined.png)
+
+Results: results/gap_grid_insample.csv, gap_summary.csv, gap_trades.csv, gap_combined_summary.csv, gap_frozen.json.
 
 ## Clean selection test: pick on 2016-2023, trade 2024-2026 (`python select_oos.py`)
 
@@ -165,4 +198,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python momentum.py --liquid; python momentum.py --liquid --candles
     python tsla_bracket.py          # TSLA exit tuning (needs data_tsla_oos/ and data_liquid/)
     python select_oos.py; python plot_select_oos.py   # pick on 2016-23, test 2024-26 (needs data_full/)
+    python gap_scan.py fetch; python gap_scan.py run; python plot_gap.py   # gap + volume rule
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
