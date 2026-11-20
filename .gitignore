@@ -5,3 +5,5 @@ nvda-pattern-backtest/data/*_a5m.csv
 nvda-pattern-backtest/data/*_a1m.csv
 nvda-pattern-backtest/data_liquid/
 nvda-pattern-backtest/data_tsla_oos/
+nvda-pattern-backtest/data_full/
+nvda-pattern-backtest/results/select_trades.csv
