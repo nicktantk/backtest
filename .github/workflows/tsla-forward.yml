@@ -1,13 +1,16 @@
 name: Forward test (Alpaca paper)
 
-# Two schedules so one run starts at ~09:15 ET in both EST (14:15 UTC) and EDT (13:15 UTC), 15 min
-# before the open; the job then waits internally until 09:45, so GitHub's late starts don't matter.
-# The script itself only trades from the run that starts between 08:30 and 09:44 ET; the other run
-# just back-fills the evaluation of earlier days and exits. Holidays are skipped via Alpaca's calendar.
+# GitHub's scheduler is best-effort and sometimes skips runs, so there are four chances a day:
+# 13:07 / 13:27 UTC = 09:07 / 09:27 ET in summer (EDT), 14:07 / 14:27 UTC = 09:07 / 09:27 ET in winter (EST).
+# The script only trades from a run that starts 08:30-09:44 ET and skips a day that already ran, so the
+# off-season and duplicate runs exit in about a minute. A Claude scheduled task also dispatches a
+# backup run at 09:22 ET if none has started. The job waits internally until 09:45 ET.
 on:
   schedule:
-    - cron: "15 13 * * 1-5"
-    - cron: "15 14 * * 1-5"
+    - cron: "7 13 * * 1-5"
+    - cron: "27 13 * * 1-5"
+    - cron: "7 14 * * 1-5"
+    - cron: "27 14 * * 1-5"
   workflow_dispatch:
     inputs:
       command:
