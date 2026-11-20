@@ -83,6 +83,23 @@ The TSLA candle result above was picked out of ~300 tries, so it was re-tested, 
 
 The rule held up in direction (positive) but at about a third of the strength found in 2024-26 (+4.1% vs +12.4% per trade, 54% vs 67% hit), and on its own it is not statistically significant. The median trade lost 3.4%; the average is positive because a +50% target win is bigger than a -30% stop loss and 33% of trades hit the target vs 37% the stop. Fading it lost 7.8% per trade. Pooling both periods (241 trades): 57.3% hit (p = 0.03), +6.1% per trade (p = 0.005). Read this as a possible small effect in TSLA specifically, not a proven one: the option model uses an IV proxy, and real TSLA option prices on strong-trend mornings are likely richer than modelled, which would eat into a +4% edge. The next step would be paper trading with real option quotes.
 
+### TSLA: tuning the bracket, calls vs puts (`python tsla_bracket.py`)
+
+Same frozen TSLA signal (11+ of 15 one-minute candles), 2016-02 to 2026-11, 240 signal days (117 calls, 123 puts). Exits were grid-searched separately for calls and puts over 400 combinations each: take-profit +30/50/75/100%/none, stop -20/30/40/50%/none, time exit 11:30/12:30/14:00/15:45, and a trailing stop that gives back 20/30/50% from the peak or none. The best setting on 2016-2022 was then scored on 2023-2026.
+
+**Do down moves trend longer?** Not in the morning. After a down signal, TSLA moved a further 0.06% in the put's favour by 11:30, vs 0.42% for up signals. Down days do keep drifting into the close (0.32% by 15:45), but slowly and unevenly.
+
+| Side | Exit rule | 2016-22 (tuning) | 2023 to Oct 2024 | Oct 2024 to Nov 2026 |
+|---|---|---|---|---|
+| Calls | Baseline +50% / -30% / 11:30 | +3.1% (52) | +8.0% (32) | +13.8% (33) |
+| Calls | Tuned: +100% / -30% / 11:30 | +7.3% (52) | +8.8% (32) | +12.8% (33) |
+| Puts | Baseline +50% / -30% / 11:30 | +0.8% (61) | +6.3% (35) | +10.8% (27) |
+| Puts | Tuned: +50% / -40% / 12:30, 50% trail | +2.7% (61) | +5.1% (35) | +10.9% (27) |
+| Puts | Let it ride: no target, -30%, hold to 15:45 | -8.2% (61) | -8.7% (35) | +6.2% (27) |
+| Puts | No target, -40%, 30% trail, 15:45 | -0.2% (61) | +0.2% (35) | +6.7% (27) |
+
+Avg option P&L per trade (trades in brackets). Tuning didn't beat the baseline on unseen data: calls +10.9% vs +10.9%, puts +7.6% vs +8.3% on 2023-26. Letting puts ride longer made them worse in every period except the most recent, because extra hours of time decay and chop cost more than the late drift adds. The Oct 2024-Nov 2026 column is the period the TSLA rule was found in, so it is not out-of-sample for the signal. More variants: results/tsla_bracket_variants.csv, full grids: results/tsla_bracket_grid_*.csv.
+
 ## Earlier tests (yfinance)
 
 ### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
@@ -119,4 +136,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python fetch_alpaca.py --tf 1Min && python momentum.py --candles   # 1-min candle count
     # high option-volume names: fetch --universe liquid with --tf 1Day, 5Min and 1Min, then
     python momentum.py --liquid; python momentum.py --liquid --candles
+    python tsla_bracket.py          # TSLA exit tuning (needs data_tsla_oos/ and data_liquid/)
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.

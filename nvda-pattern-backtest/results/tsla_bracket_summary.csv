@@ -1,0 +1,9 @@
+set,trades,win,avg_pnl,median,p_pnl,tp,sl
+calls | baseline +50/-30/11:30 | train 2016-22,52,0.462,0.0308,-0.0355,0.522,0.31,0.38
+calls | baseline +50/-30/11:30 | validation 2023-26,65,0.615,0.1094,0.0831,0.008,0.34,0.22
+calls | tuned: TP +100% / SL -30% / exit 11:30 / trail none | train 2016-22,52,0.404,0.0731,-0.0832,0.272,0.13,0.42
+calls | tuned: TP +100% / SL -30% / exit 11:30 / trail none | validation 2023-26,65,0.538,0.1087,0.0309,0.034,0.09,0.23
+puts | baseline +50/-30/11:30 | train 2016-22,61,0.426,0.0082,-0.1455,0.856,0.31,0.41
+puts | baseline +50/-30/11:30 | validation 2023-26,62,0.532,0.0827,0.0558,0.054,0.32,0.27
+puts | tuned: TP +50% / SL -40% / exit 12:30 / trail 50% | train 2016-22,61,0.443,0.0275,-0.0721,0.572,0.38,0.41
+puts | tuned: TP +50% / SL -40% / exit 12:30 / trail 50% | validation 2023-26,62,0.548,0.0762,0.0665,0.106,0.39,0.29
