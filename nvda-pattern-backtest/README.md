@@ -1,6 +1,6 @@
 # NVDA pattern-match backtest
 
-**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters) nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 2-7% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
+**Verdict: no edge.** Neither your original first-15-minute momentum rule (or its fade, with size and VWAP filters), nor the 1-minute candle count, nor nearest-neighbour pattern matching across 18 semis predicts the 09:45 to 11:30 ET direction better than a coin flip, and the -30%/+50% option bracket loses about 2-7% of premium per trade after costs. The ~2-year exact-timing test on Alpaca SIP 5-min bars confirms it.
 
 ## Exact 09:45 -> 11:30 ET, ~2 years of Alpaca 5-min bars (`--mode a5m`)
 
@@ -35,6 +35,21 @@ Your original rule: at 09:45 ET buy an ATM call if the stock is up from the 09:3
 
 Every follow and fade variant hits 47% to 52.5% and none is significant (lowest p = 0.24). All-ticker average P&L is negative in every variant (p < 0.001 that it is below zero). Full table incl. fade + filters: results/summary_momentum.csv. The size threshold is set walk-forward from earlier dates only.
 
+## One-minute candle count (`python momentum.py --candles`)
+
+Count the 15 one-minute candles from 09:30 to 09:44. If more than 10 closed up, buy a call at 09:45; if more than 10 closed down, buy a put; otherwise no trade. Same bracket and 11:30 exit as above. 523 days (2024-10-21 to 2026-11-19, Alpaca SIP 1-min bars); days missing any of the 15 candles are skipped; flat candles count as neither.
+
+| Rule | Set | Signal fires | Trades | Direction hit | p (hit) | Option win | Avg P&L/trade | TP / SL / time exit |
+|---|---|---|---|---|---|---|---|---|
+| 9+ of 15 | All | 58% of days | 5,219 | 50.2% | 0.76 | 37.2% | -4.4% | 18% / 39% / 43% |
+| 9+ of 15 | NVDA | 59% | 309 | 50.8% | 0.82 | 36.2% | -4.4% | 19% / 40% / 42% |
+| 11+ of 15 (more than 10) | All | 11% | 1,027 | 51.0% | 0.53 | 37.8% | -4.1% | 20% / 41% / 40% |
+| 11+ of 15 (more than 10) | NVDA | 11% | 55 | 58.2% | 0.28 | 43.6% | +1.7% | 27% / 36% / 36% |
+| 12+ of 15 | All | 3% | 309 | 50.5% | 0.91 | 37.2% | -4.3% | 22% / 43% / 35% |
+| 12+ of 15 | NVDA | 3% | 17 | 64.7% | 0.33 | 47.1% | +0.5% | 29% / 41% / 29% |
+
+Fading the signal is no better (48.6% to 49.5% hit across all tickers, -3.9% to -4.6% per trade). NVDA's small positive numbers are 55 and 17 trades with p = 0.28 and 0.33; the same rule on all 18 tickers is at 51% and loses money, so this is very likely luck. Full table: results/summary_candles.csv.
+
 ## Earlier tests (yfinance)
 
 ### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
@@ -68,4 +83,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python fetch_alpaca.py          # writes data/*_a5m.csv
     python backtest.py --mode a5m
     python momentum.py              # first-15-min momentum / fade with the bracket
+    python fetch_alpaca.py --tf 1Min && python momentum.py --candles   # 1-min candle count
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.

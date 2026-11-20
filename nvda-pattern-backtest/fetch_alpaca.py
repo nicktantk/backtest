@@ -7,7 +7,7 @@ Needs a free Alpaca account. Keys are read from the environment, never from code
     ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY
 Free (Basic) plan: SIP history is allowed as long as the request ends >15 min ago.
 
-Usage:  python fetch_alpaca.py [--years 2] [--feed sip|iex]
+Usage:  python fetch_alpaca.py [--years 2] [--feed sip|iex] [--tf 5Min|1Min]
 """
 import argparse, os, time, datetime as dt
 import pandas as pd, requests
@@ -16,10 +16,10 @@ TICKERS = ["NVDA","AMD","AVGO","TSM","MU","SMCI","SOXX","QCOM","INTC","MRVL","AR
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 URL = "https://data.alpaca.markets/v2/stocks/{sym}/bars"
 
-def fetch(sym, start, end, feed, s):
+def fetch(sym, start, end, feed, s, tf="5Min"):
     rows, tok = [], None
     while True:
-        p = dict(timeframe="5Min", start=start, end=end, limit=10000, adjustment="all", feed=feed, sort="asc")
+        p = dict(timeframe=tf, start=start, end=end, limit=10000, adjustment="all", feed=feed, sort="asc")
         if tok: p["page_token"] = tok
         for attempt in range(5):
             r = s.get(URL.format(sym=sym), params=p, timeout=60)
@@ -32,6 +32,7 @@ def fetch(sym, start, end, feed, s):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--years", type=float, default=2); ap.add_argument("--feed", default="sip")
+    ap.add_argument("--tf", default="5Min", help="5Min (default) or 1Min; 1Min keeps only 09:30-09:44 bars -> data/*_a1m.csv")
     a = ap.parse_args()
     s = requests.Session()
     s.headers.update({"APCA-API-KEY-ID": os.environ["ALPACA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["ALPACA_API_SECRET_KEY"]})
@@ -39,14 +40,16 @@ def main():
     start = end - dt.timedelta(days=int(365 * a.years) + 30)   # +30d warm-up for the vol filter / min history
     os.makedirs(OUT, exist_ok=True)
     for t in TICKERS:
-        b = fetch(t, start.isoformat(), end.isoformat(), a.feed, s)
+        b = fetch(t, start.isoformat(), end.isoformat(), a.feed, s, a.tf)
         if not b: print("EMPTY", t); continue
         d = pd.DataFrame(b).rename(columns=dict(t="Datetime", o="Open", h="High", l="Low", c="Close", v="Volume"))
         d["Datetime"] = pd.to_datetime(d["Datetime"], utc=True).dt.tz_convert("America/New_York")
         d = d.set_index("Datetime")[["Open","High","Low","Close","Volume"]]
         hm = d.index.strftime("%H:%M")
         d = d[(hm >= "09:30") & (hm < "16:00")]             # regular hours only, bars labelled by start time
-        d.to_csv(f"{OUT}/{t}_a5m.csv")
+        if a.tf == "1Min":
+            hm = d.index.strftime("%H:%M"); d = d[hm < "09:45"]       # first 15 one-minute candles only
+        d.to_csv(f"{OUT}/{t}_{'a1m' if a.tf == '1Min' else 'a5m'}.csv")
         print(t, len(d), d.index[0].date(), "->", d.index[-1].date())
 
 if __name__ == "__main__":

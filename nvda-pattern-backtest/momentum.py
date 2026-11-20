@@ -15,8 +15,14 @@ Filters reported:
          walk-forward from all earlier dates (no lookahead)
   vwap : 09:45 price on the trade's side of the 09:30-09:45 VWAP
 
-Usage:  python momentum.py
+Candle-count mode (python momentum.py --candles; needs fetch_alpaca.py --tf 1Min):
+  count the 15 one-minute candles 09:30-09:44; if at least N closed up (close > open)
+  buy a call at 09:45, if at least N closed down buy a put, else no trade.
+  N = 9, 11 (i.e. more than 10) and 12. Days missing any of the 15 candles are skipped.
+
+Usage:  python momentum.py [--candles]
 """
+import sys
 import glob, os, math
 import numpy as np, pandas as pd
 from scipy.stats import norm, binomtest, ttest_1samp
@@ -77,7 +83,45 @@ def stats(T, label):
                 tp=round((T.exit == "TP").mean(), 3), sl=round((T.exit == "SL").mean(), 3),
                 time=round((T.exit == "TIME").mean(), 3))
 
-if __name__ == "__main__":
+def candles():
+    rows = []
+    for f in sorted(glob.glob(f"{DATA}/*_a1m.csv")):
+        t = os.path.basename(f).split("_")[0]
+        m = pd.read_csv(f, index_col=0)
+        m.index = pd.to_datetime(m.index, utc=True).tz_convert("America/New_York")
+        m["date"] = m.index.date
+        m["u"], m["d"] = (m.Close > m.Open).astype(int), (m.Close < m.Open).astype(int)
+        g = m.groupby("date").agg(n=("u", "size"), up=("u", "sum"), dn=("d", "sum")).reset_index()
+        g["ticker"] = t; rows.append(g)
+    return pd.concat(rows)
+
+def run_candles():
+    df = load().merge(candles(), on=["ticker", "date"], how="inner")
+    df = df[df.n == 15].reset_index(drop=True)
+    out, allT = [], []
+    for N in [9, 11, 12]:
+        sig_ = np.where(df.up >= N, 1, np.where(df.dn >= N, -1, 0))
+        for mode in ["follow", "fade"]:
+            T = df.assign(dir=sig_ * (1 if mode == "follow" else -1))[sig_ != 0].copy()
+            T["hit"] = np.sign(T.out) == T.dir
+            res = [trade(r, r.dir == 1) for r in T.itertuples()]
+            T["pnl"], T["exit"] = [x[0] for x in res], [x[1] for x in res]
+            T["mode"], T["N"] = mode, N
+            for who in ["ALL", "NVDA"]:
+                base = df if who == "ALL" else df[df.ticker == "NVDA"]
+                st = stats(T if who == "ALL" else T[T.ticker == "NVDA"], f"candles>={N}/{mode} {who}")
+                st["eligible_days"] = len(base); st["fire_rate"] = round(st["trades"] / len(base), 3)
+                out.append(st)
+            allT.append(T)
+    S = pd.DataFrame(out); pd.set_option("display.width", 250); print(S.to_string(index=False))
+    print("tested", df.date.min(), "->", df.date.max(), df.date.nunique(), "days;", "up/down candle split",
+          round(df.up.sum()/(df.up.sum()+df.dn.sum()), 3))
+    S.to_csv(f"{HERE}/results/summary_candles.csv", index=False)
+    pd.concat(allT).drop(columns=["path"]).to_csv(f"{HERE}/results/trades_candles.csv", index=False)
+
+if __name__ == "__main__" and "--candles" in sys.argv:
+    run_candles()
+elif __name__ == "__main__":
     df = load()
     df = df[df.m15 != 0].reset_index(drop=True)
     df["z"] = (df.m15 / df.sig).abs()
