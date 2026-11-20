@@ -1,19 +1,20 @@
-name: TSLA forward test (Alpaca paper)
+name: Forward test (Alpaca paper)
 
-# Two schedules so one run starts at ~09:13 ET in both EST (14:13 UTC) and EDT (13:13 UTC).
+# Two schedules so one run starts at ~09:15 ET in both EST (14:15 UTC) and EDT (13:15 UTC), 15 min
+# before the open; the job then waits internally until 09:45, so GitHub's late starts don't matter.
 # The script itself only trades from the run that starts between 08:30 and 09:44 ET; the other run
 # just back-fills the evaluation of earlier days and exits. Holidays are skipped via Alpaca's calendar.
 on:
   schedule:
-    - cron: "13 13 * * 1-5"
-    - cron: "13 14 * * 1-5"
+    - cron: "15 13 * * 1-5"
+    - cron: "15 14 * * 1-5"
   workflow_dispatch:
     inputs:
       command:
-        description: "check = account/options check, evaluate = back-fill past days, summary = print tally, run = trade today now"
+        description: "check = account/options check, telegram-test = send a test alert, evaluate = back-fill past days, summary = print tally, run = trade today now"
         default: check
         type: choice
-        options: [check, evaluate, summary, run, cron]
+        options: [check, telegram-test, evaluate, summary, run, cron]
 
 permissions:
   contents: write
@@ -29,6 +30,9 @@ jobs:
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ALPACA_STOCK_FEED: ${{ vars.ALPACA_STOCK_FEED || 'iex' }}
       TZ: America/New_York
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +46,7 @@ jobs:
         run: |
           if git fetch -q origin forward-test-log; then git checkout FETCH_HEAD -- forward_test/log || true; fi
       - name: Run
-        run: python -u forward_test/tsla_forward.py "${{ github.event.inputs.command || 'cron' }}"
+        run: python -u forward_test/forward.py "${{ github.event.inputs.command || 'cron' }}"
       - name: Save trade log to the forward-test-log branch
         if: always()
         run: |
@@ -56,5 +60,5 @@ jobs:
           rm -rf forward_test/log && mkdir -p forward_test && cp -r "$RUNNER_TEMP/log" forward_test/log
           git add forward_test/log
           git diff --cached --quiet && exit 0
-          git commit -q -m "TSLA forward test log $(date +%F)"
+          git commit -q -m "Forward test log $(date +%F)"
           for i in 1 2 3 4; do git push -q origin forward-test-log && break; sleep $((i*5)); done
