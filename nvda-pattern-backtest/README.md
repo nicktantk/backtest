@@ -28,4 +28,8 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python fetch_data.py            # refresh data into ./data
     python backtest.py --mode 1h    # ~2.5 min
     python backtest.py --mode 5m    # ~15 s
+
+    # exact 09:45 -> 11:30 timing over ~2 years (free Alpaca account; keys in env vars ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY)
+    python fetch_alpaca.py          # writes data/*_a5m.csv
+    python backtest.py --mode a5m
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
