@@ -127,6 +127,42 @@ Same frozen TSLA signal (11+ of 15 one-minute candles), 2016-02 to 2026-11, 240 
 
 Avg option P&L per trade (trades in brackets). Tuning didn't beat the baseline on unseen data: calls +10.9% vs +10.9%, puts +7.6% vs +8.3% on 2023-26. Letting puts ride longer made them worse in every period except the most recent, because extra hours of time decay and chop cost more than the late drift adds. The Oct 2024-Nov 2026 column is the period the TSLA rule was found in, so it is not out-of-sample for the signal. More variants: results/tsla_bracket_variants.csv, full grids: results/tsla_bracket_grid_*.csv.
 
+## Crowd-momentum check: same rule on MSTR and PLTR (`python crowd.py`)
+
+Idea being tested: TSLA's crowd of retail and short-dated options traders makes an early-morning move keep going, so other crowded names should show the same thing. The TSLA rule was applied frozen, with no retuning, to MSTR and PLTR over all Alpaca 1-minute history, and TSLA was re-run through the same code and data pull. Data: `python fetch_alpaca.py --tickers MSTR,PLTR,TSLA --start 2015-12-01 --out data_crowd --tf 1Day|5Min|1Min`. MSTR before 2021 was too thinly traded to print all 15 one-minute candles most days, so its usable history effectively starts in 2021; PLTR starts at its Oct 2020 listing.
+
+| Rule (follow) | Ticker | Trades | Direction hit | p (hit) | Avg P&L/trade | p (P&L) | $1,000/trade total | Years positive |
+|---|---|---|---|---|---|---|---|---|
+| 11+ of 15 (the TSLA rule) | TSLA | 241 | 57.3% | 0.03 | +6.1% | 0.01 | +$14,820 | 9 of 11 |
+| 11+ of 15 (the TSLA rule) | MSTR | 122 | 49.2% | 0.93 | -6.8% | 0.01 | -$8,246 | 1 of 7 |
+| 11+ of 15 (the TSLA rule) | PLTR | 156 | 48.7% | 0.81 | +0.6% | 0.84 | +$910 | 4 of 7 |
+| 9+ of 15 | TSLA | 1384 | 50.2% | 0.89 | -1.4% | 0.11 | -$18,950 | 3 of 11 |
+| 9+ of 15 | MSTR | 674 | 52.5% | 0.20 | -2.7% | 0.03 | -$18,166 | 2 of 8 |
+| 9+ of 15 | PLTR | 863 | 51.1% | 0.54 | -1.3% | 0.24 | -$11,389 | 2 of 7 |
+| 12+ of 15 | TSLA | 66 | 62.1% | 0.06 | +9.4% | 0.02 | +$6,184 | 8 of 10 |
+| 12+ of 15 | MSTR | 35 | 54.3% | 0.74 | -2.0% | 0.71 | -$697 | 2 of 7 |
+| 12+ of 15 | PLTR | 42 | 42.9% | 0.44 | -3.9% | 0.50 | -$1,624 | 2 of 7 |
+
+By year, 11+ rule (trades / hit / avg P&L / $1,000-per-trade P&L):
+
+| Year | TSLA | MSTR | PLTR |
+|---|---|---|---|
+| 2016 | 12 / 50% / +7.5% / +$900 | - | - |
+| 2017 | 6 / 50% / -0.9% / -$51 | - | - |
+| 2018 | 16 / 50% / +4.2% / +$672 | - | - |
+| 2019 | 10 / 40% / +0.9% / +$93 | - | - |
+| 2020 | 16 / 62% / -2.4% / -$382 | 1 / 0% / -32.5% / -$325 | 5 / 100% / +43.1% / +$2,153 |
+| 2021 | 20 / 30% / +2.0% / +$405 | 22 / 64% / +1.2% / +$260 | 21 / 57% / +3.0% / +$631 |
+| 2022 | 34 / 62% / +2.8% / +$939 | 10 / 30% / -19.8% / -$1,980 | 30 / 43% / -2.8% / -$826 |
+| 2023 | 34 / 62% / +11.4% / +$3,887 | 21 / 48% / -14.2% / -$2,978 | 20 / 35% / -6.4% / -$1,273 |
+| 2024 | 39 / 62% / +3.0% / +$1,187 | 29 / 52% / -4.3% / -$1,235 | 24 / 33% / -9.1% / -$2,180 |
+| 2025 | 28 / 61% / +12.6% / +$3,525 | 17 / 41% / -4.3% / -$734 | 28 / 54% / +0.7% / +$200 |
+| 2026 | 26 / 69% / +14.0% / +$3,644 | 22 / 50% / -5.7% / -$1,254 | 28 / 57% / +7.9% / +$2,204 |
+
+![Crowd names vs TSLA](charts/crowd_vs_tsla.png)
+
+**Result: this does not support the crowd-momentum explanation.** The rule only works on TSLA. On MSTR it lost money in 6 of 7 years (-6.8% per trade, 49% hit, no better than a coin flip on direction). On PLTR it was roughly break-even (+0.6% per trade, 49% hit, p = 0.84), up in its first year and the last two, down in 2022-24. The 9+ and 12+ versions were negative on both names too, so it is not a threshold problem. MSTR and PLTR are at least as retail- and options-heavy as TSLA, so if crowding alone made morning moves persist, they should show it. Either the TSLA effect is something specific to TSLA, or it is a chance result that happened to hold up; one more ticker with a strong result would have helped the crowd story, and two misses hurt it. Caveat: MSTR's stock trades like a leveraged bitcoin proxy and gaps overnight on bitcoin moves, which may swamp any opening-candle effect. Full tables: results/crowd_summary.csv, results/crowd_by_year.csv, trades in results/crowd_trades.csv.
+
 ## Earlier tests (yfinance)
 
 ### Results (corr matching, max 1 neighbour per historical date, signal = 7+ of 10 agree)
@@ -165,4 +201,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python momentum.py --liquid; python momentum.py --liquid --candles
     python tsla_bracket.py          # TSLA exit tuning (needs data_tsla_oos/ and data_liquid/)
     python select_oos.py; python plot_select_oos.py   # pick on 2016-23, test 2024-26 (needs data_full/)
+    python crowd.py                 # TSLA rule frozen on MSTR / PLTR vs TSLA (needs data_crowd/)
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
