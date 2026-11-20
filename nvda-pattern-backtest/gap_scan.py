@@ -34,10 +34,10 @@ def session():
     s.headers.update({"APCA-API-KEY-ID": os.environ["ALPACA_API_KEY_ID"], "APCA-API-SECRET-KEY": os.environ["ALPACA_API_SECRET_KEY"]})
     return s
 
-def get_multi(s, syms, tf, start, end):
+def get_multi(s, syms, tf, start, end, adj="all"):
     out, tok = {}, None
     while True:
-        p = dict(symbols=",".join(syms), timeframe=tf, start=start, end=end, limit=10000, adjustment="all", feed="sip", sort="asc")
+        p = dict(symbols=",".join(syms), timeframe=tf, start=start, end=end, limit=10000, adjustment=adj, feed="sip", sort="asc")
         if tok: p["page_token"] = tok
         for a in range(6):
             r = s.get(URL, params=p, timeout=90)

@@ -50,6 +50,35 @@ Count the 15 one-minute candles from 09:30 to 09:44. If more than 10 closed up, 
 
 Fading the signal is no better (48.6% to 49.5% hit across all tickers, -3.9% to -4.6% per trade). NVDA's small positive numbers are 55 and 17 trades with p = 0.28 and 0.33; the same rule on all 18 tickers is at 51% and loses money, so this is very likely luck. Full table: results/summary_candles.csv.
 
+## $1,000 account, all-in with compounding (`python account_sim.py`)
+
+Combined portfolio as the paper test runs it: each day the TSLA candle rule if it fires, otherwise the gap + volume top pick, at most one trade. Every trade buys as many whole contracts as the account can afford (real unadjusted share prices, split history from Yahoo; dividends ignored); if one contract costs more than the account, the trade is skipped. Each calendar year restarts at $1,000. Gap-trade options are also re-priced at 1.5x and 2x the modelled IV.
+
+| Year | End, modelled prices | End, gap options 1.5x | End, gap options 2x | Trades / skipped (modelled) | Max drawdown | Worst losing streak |
+|---|---|---|---|---|---|---|
+| 2016 | $243 | $1,755 | $147 | 61 / 5 | -96% | 4 |
+| 2017 | $71 | $65 | $32 | 39 / 21 | -98% | 6 |
+| 2018 | $126 | $213 | $67 | 65 / 14 | -92% | 5 |
+| 2019 | $344 | $115 | $169 | 71 / 10 | -91% | 5 |
+| 2020 | $84 | $134 | $170 | 31 / 64 | -97% | 5 |
+| 2021 | $180 | $270 | $104 | 75 / 30 | -98% | 6 |
+| 2022 | $214 | $145 | $65 | 95 / 22 | -96% | 7 |
+| 2023 | $100 | $133 | $236 | 46 / 76 | -93% | 6 |
+| 2024 (out of sample) | $52,918 | $914 | $266 | 123 / 3 | -97% | 5 |
+| 2025 (out of sample) | $2,668 | $94 | $121 | 106 / 18 | -88% | 5 |
+| 2026 (out of sample) | $105 | $209 | $276 | 41 / 72 | -97% | 4 |
+
+Monte Carlo (10,000 one-year paths resampled from each period's trade days, results/account_montecarlo.csv):
+
+| Trade pool | Option cost | Median end | 10th pct | 90th pct | Chance of dipping below $600 | Chance of ending below $1,000 |
+|---|---|---|---|---|---|---|
+| 2016-23 | modelled | $109 | $29 | $2,222 | 96% | 85% |
+| 2024-26 | modelled | $1,589 | $81 | $272,587 | 81% | 45% |
+| 2024-26 | 1.5x | $241 | $65 | $6,531 | 94% | 75% |
+| 2024-26 | 2x | $175 | $76 | $1,862 | 96% | 85% |
+
+**All-in sizing destroys the edge.** A win is about +47% and a loss about -32%; with roughly even odds, all-in compounding shrinks the account (1.475 x 0.675 = 0.996 per win/loss pair, before the losing streaks). Average log growth per trade is negative in every case except 2024-26 at modelled prices (+0.3%). Every single year dipped below $600 at some point, and 9 of 11 years ended below $1,000; 2024 ended at $52,918 on a lucky run. At a fixed 10% of the account per trade the same trades would have grown about 1.2x a year in 2016-23 and 2.3x in 2024-26 (1.5x a year at 1.5x option cost), but a $1,000 account can't do that with whole contracts: the median contract costs ~$160 for gap trades and ~$600 for TSLA. Results: results/account_by_year.csv, account_trades.csv.
+
 ## Gap + heavy opening volume, top pick per day (`python gap_scan.py fetch|run`, `python plot_gap.py`)
 
 **Universe:** every stock that was in the S&P 500 at any time since 2016 (including later-removed names, from github.com/fja05680/sp500) plus ~100 high option-volume non-S&P names (universe/extra_tickers.txt); 799 had Alpaca data. Each day the tradable set is the top 300 of that pool by 20-day dollar volume as of the prior close, prior close >= $10. This limits survivorship bias but doesn't remove it: names that were never in the S&P 500 and later delisted are missing, and so are ETFs.
@@ -199,4 +228,5 @@ Rank correlation between the neighbours' average outcome and the actual move was
     python tsla_bracket.py          # TSLA exit tuning (needs data_tsla_oos/ and data_liquid/)
     python select_oos.py; python plot_select_oos.py   # pick on 2016-23, test 2024-26 (needs data_full/)
     python gap_scan.py fetch; python gap_scan.py run; python plot_gap.py   # gap + volume rule
+    python account_sim.py           # $1,000 all-in compounding account
 Parameters (neighbours, agreement threshold, bracket, DTE, costs) are in the `P` dict at the top of backtest.py.
