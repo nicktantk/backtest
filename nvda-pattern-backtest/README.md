@@ -83,6 +83,12 @@ The TSLA candle result above was picked out of ~300 tries, so it was re-tested, 
 
 The rule held up in direction (positive) but at about a third of the strength found in 2024-26 (+4.1% vs +12.4% per trade, 54% vs 67% hit), and on its own it is not statistically significant. The median trade lost 3.4%; the average is positive because a +50% target win is bigger than a -30% stop loss and 33% of trades hit the target vs 37% the stop. Fading it lost 7.8% per trade. Pooling both periods (241 trades): 57.3% hit (p = 0.03), +6.1% per trade (p = 0.005). Read this as a possible small effect in TSLA specifically, not a proven one: the option model uses an IV proxy, and real TSLA option prices on strong-trend mornings are likely richer than modelled, which would eat into a +4% edge. The next step would be paper trading with real option quotes.
 
+### TSLA P&L chart (`python plot_tsla_pnl.py`)
+
+![TSLA P&L](charts/tsla_pnl.png)
+
+Original bracket, $1,000 of premium per trade, no compounding: +$14,345 over 240 trades (2016-02 to 2026-11), of which +$6,888 over 180 trades before the period the rule was found in. 2016-2022 was roughly flat (about +$2,100 over 7 years); most of the gain is 2023 onward. Worst drawdown about -$3,700 (late 2023 to early 2024).
+
 ### TSLA: tuning the bracket, calls vs puts (`python tsla_bracket.py`)
 
 Same frozen TSLA signal (11+ of 15 one-minute candles), 2016-02 to 2026-11, 240 signal days (117 calls, 123 puts). Exits were grid-searched separately for calls and puts over 400 combinations each: take-profit +30/50/75/100%/none, stop -20/30/40/50%/none, time exit 11:30/12:30/14:00/15:45, and a trailing stop that gives back 20/30/50% from the peak or none. The best setting on 2016-2022 was then scored on 2023-2026.
