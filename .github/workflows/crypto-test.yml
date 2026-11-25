@@ -14,9 +14,6 @@ on:
       minutes:
         description: "session length in minutes"
         default: "25"
-  push:
-    branches: [claude/project-thread-bhbvu1]
-    paths: [".github/workflows/crypto-test.yml", "forward_test/crypto.py", "forward_test/execution.py"]
 
 permissions:
   contents: write
@@ -34,7 +31,7 @@ jobs:
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      CRYPTO_FORCE_AFTER_MIN: ${{ github.event_name == 'push' && '2' || '10' }}
+      CRYPTO_FORCE_AFTER_MIN: "10"
       TZ: America/New_York
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +48,7 @@ jobs:
         working-directory: forward_test
         run: |
           CMD="${{ github.event.inputs.command || 'session' }}"
-          if [ "$CMD" = session ]; then python -u crypto.py session --minutes "${{ github.event.inputs.minutes || '14' }}"
+          if [ "$CMD" = session ]; then python -u crypto.py session --minutes "${{ github.event.inputs.minutes || '25' }}"
           else python -u crypto.py "$CMD"; fi
       - name: Print tally
         if: always()
