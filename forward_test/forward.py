@@ -36,6 +36,8 @@ GAP_MIN, RVOL_MIN, TOPN, MINPX = 0.07, 0.30, 300, 10.0
 TP, SL = 0.50, -0.30
 SIZE_PCT = 0.10                    # each trade buys whole contracts worth up to 10% of paper equity; skipped if 1 contract costs more
 EXIT_AT, ENTRY_GIVE_UP, POLL_S = dtime(11, 30), dtime(9, 50), 10
+SPREAD_MAX = 0.10          # skip the trade if (ask - bid) / mid is wider than this
+ENTRY_STEPS = (0.0, 0.25, 0.5)  # limit = mid + step x half-spread; never pays more than mid + 1/4 of the spread
 OPT_FEED = os.environ.get("ALPACA_OPTIONS_FEED", "indicative")
 STOCK_FEED = os.environ.get("ALPACA_STOCK_FEED", "iex")
 MIN_DTE = 2
@@ -310,15 +312,24 @@ def settle(o):
     return q, (float(o["filled_avg_price"]) if q else 0.0)
 
 def enter(rec, sym, budget):
-    """Buy as many whole contracts as fit in `budget` dollars: limit at mid, stepped toward the ask once a
-    minute until 09:50. Skips the trade if one contract costs more than the budget."""
+    """Buy as many whole contracts as fit in `budget` dollars. Limit at the mid, raised once a minute to at most
+    mid + 1/4 of the spread (ENTRY_STEPS); never chases to the ask. Skips the trade if the spread is wider than
+    SPREAD_MAX of the mid, or if one contract costs more than the budget. Unfilled orders are cancelled at 09:50."""
     d = date.fromisoformat(rec["date"]); rec["entry_attempts"] = []
-    got, cost = 0, 0.0
-    for frac in (0.0, 0.25, 0.5, 1.0):
+    got, cost, step, wide = 0, 0.0, 0, None
+    while step < len(ENTRY_STEPS):
         if now_et() >= at_et(d, ENTRY_GIVE_UP): break
         q = opt_quote(sym)
         if not q: time.sleep(5); continue
-        px_raw = q["mid"] + frac * (q["ask"] - q["mid"])
+        spread = (q["ask"] - q["bid"]) / q["mid"] if q["mid"] > 0 else 9.99
+        if spread > SPREAD_MAX:
+            wide = round(spread, 3)
+            if got == 0 and step == 0 and not rec["entry_attempts"]:
+                rec.update(status="skip_spread", spread=wide,
+                           note=f"spread {q['bid']:.2f}/{q['ask']:.2f} = {spread:.0%} of mid > {SPREAD_MAX:.0%}")
+                return False
+            time.sleep(15); continue          # widened mid-entry: wait for it to tighten, do not chase
+        px_raw = q["mid"] + ENTRY_STEPS[step] * (q["ask"] - q["mid"])
         n = int((budget - cost) // (tick_round(px_raw, up=True) * 100))
         if n < 1:
             if got == 0:
@@ -326,12 +337,15 @@ def enter(rec, sym, budget):
                 return False
             break
         o, px = submit_limit(sym, "buy", px_raw, up=True, qty=n)
-        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"], limit=px, qty=n)); save_day(rec)
+        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"],
+                                          spread=round(spread, 3), limit=px, qty=n)); save_day(rec)
         f, avg = settle(wait_fill(o["id"], 60))
-        got += f; cost += f * avg * 100
+        got += f; cost += f * avg * 100; step += 1
         if f == n: break
     if got == 0:
-        rec["status"] = "no_fill"; return False
+        rec["status"] = "no_fill"
+        if wide: rec["note"] = f"no fill by 09:50 (spread widened to {wide:.0%})"
+        return False
     rec.update(qty=got, entry_fill=round(cost / got / 100, 4), entry_cost=round(cost, 2),
                entry_fill_time=now_et().strftime("%H:%M:%S"))
     return True
@@ -571,6 +585,8 @@ def summary(since=None, quiet=False):
     L.append(f"  same trades, backtest model: {agg(live, 'gap_pnl_model')}")
     sk = [r for r in days if r.get("status") == "skip_size"]
     if sk: L.append(f"  skipped (1 contract > 10% of equity): {len(sk)}")
+    sp = [r for r in days if r.get("status") == "skip_spread"]
+    if sp: L.append(f"  skipped (option spread > {SPREAD_MAX:.0%} of mid): {len(sp)}")
     for lab, key, rule in (("Gap", "gap_sig", "gap"), ("TSLA 9+ (shadow)", "tsla_sig9", "tsla"), ("TSLA 11+ (shadow)", "tsla_sig11", "tsla"), ("TSLA 12+ (shadow)", "tsla_sig12", "tsla")):
         rows = [r for r in days if r.get(key)]
         L.append(f"{lab} signals {len(rows)}: option bars {agg(rows, f'{rule}_pnl_bars')} | model {agg(rows, f'{rule}_pnl_model')}")
