@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "check = account/options check, telegram-test = send a test alert, evaluate = back-fill past days, summary = print tally, run = trade today now"
+        description: "check = account/options check, telegram-test = send a test alert, evaluate = back-fill past days, summary = print tally, run = trade today now, optvol-rank / optvol-backtest = build and test the option-volume universe"
         default: check
         type: choice
-        options: [check, telegram-test, evaluate, summary, run, cron]
+        options: [check, telegram-test, evaluate, summary, run, cron, optvol-rank, optvol-backtest]
 
 permissions:
   contents: write
@@ -45,11 +45,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests
+      - if: startsWith(github.event.inputs.command, 'optvol')
+        run: pip install pandas numpy scipy
       - name: Restore trade log from the forward-test-log branch
         run: |
           if git fetch -q origin forward-test-log; then git checkout FETCH_HEAD -- forward_test/log || true; fi
       - name: Run
-        run: python -u forward_test/forward.py "${{ github.event.inputs.command || 'cron' }}"
+        run: |
+          cmd="${{ github.event.inputs.command || 'cron' }}"
+          case "$cmd" in
+            optvol-*) python -u forward_test/optvol.py "${cmd#optvol-}" ;;
+            *) python -u forward_test/forward.py "$cmd" ;;
+          esac
       - name: Save trade log to the forward-test-log branch
         if: always()
         run: |

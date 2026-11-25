@@ -1,8 +1,8 @@
 """
 Paper forward test of the gap + heavy volume rule from the backtest (nvda-pattern-backtest, PR #2).
 
-  Gap rule (gap_scan.py, frozen gap >= 7%, rvol >= 0.30): universe = top 300 of the pool
-    (gap_pool.txt) by 20-day average dollar volume as of the prior close, prior close >= $10.
+  Gap rule (gap_scan.py, frozen gap >= 7%, rvol >= 0.30): universe = the fixed top 300 stocks by
+    option volume (optvol_top300.txt, built once by optvol.py rank), prior close >= $10.
     gap  = today's open / prior close - 1, |gap| >= 7%
     rvol = 09:30-09:44 volume / average DAILY volume of the prior 20 sessions, >= 0.30
            (a normal first 15 min is ~4-9% of a day, so 0.30 is ~3-7x normal)
@@ -13,7 +13,8 @@ Paper forward test of the gap + heavy volume rule from the backtest (nvda-patter
   signal only, with no orders, and evaluated the next morning from option bars.
 
   Contract: nearest expiry at least 2 trading days out (the backtest modelled 2 trading days),
-  delta closest to 0.50. Entry: limit at mid, stepped toward the ask each minute until 09:50.
+  delta closest to 0.50. Skipped if the spread is > 10% of the mid. Entry: limit at mid, raised each
+  minute to at most mid + 1/4 spread, until 09:50.
   Exit: +50% / -30% on the option mid vs the fill, polled every 10 s, else sell at 11:30 ET.
 
 Commands: cron | run | evaluate | check | summary [--since YYYY-MM-DD] | telegram-test
@@ -208,17 +209,25 @@ def load_pool():
     with open(os.path.join(HERE, "gap_pool.txt")) as f:
         return [l.strip().replace("-", ".") for l in f if l.strip() and not l.startswith("#")]
 
+def load_optvol_top():
+    """The frozen option-volume universe (optvol_top300.txt, built once by optvol.py rank), or None."""
+    f = os.path.join(HERE, "optvol_top300.txt")
+    if not os.path.exists(f): return None
+    with open(f) as fh: return [l.strip() for l in fh if l.strip() and not l.startswith("#")]
+
 def gap_universe(d):
-    """Top 300 of the pool by 20-day average dollar volume as of the prior close, prior close >= $10.
+    """The fixed top 300 stocks by option volume (optvol_top300.txt) with prior close >= $10. Falls back to
+    the old universe (top 300 of the pool by 20-day dollar volume) only if that file is missing.
     Returns {sym: dict(pc, v20, dv20)} from SIP daily bars (prior sessions only, so no paid feed needed)."""
     prev = [x for x in trading_days(d - timedelta(days=45), d) if x < d][-20:]
-    D = bars_multi(load_pool(), "1Day", at_et(prev[0], dtime(0)), at_et(prev[-1], dtime(23)), "sip", "split")
+    fixed = load_optvol_top()
+    D = bars_multi(fixed or load_pool(), "1Day", at_et(prev[0], dtime(0)), at_et(prev[-1], dtime(23)), "sip", "split")
     rows = {}
     for s, b in D.items():
         b = [x for x in b if et_day(x["t"]) in set(prev)]
         if len(b) < 20 or et_day(b[-1]["t"]) != prev[-1]: continue
         rows[s] = dict(pc=b[-1]["c"], v20=sum(x["v"] for x in b) / 20, dv20=sum(x["c"] * x["v"] for x in b) / 20)
-    top = sorted(rows, key=lambda s: -rows[s]["dv20"])[:TOPN]
+    top = list(rows) if fixed else sorted(rows, key=lambda s: -rows[s]["dv20"])[:TOPN]
     return {s: rows[s] for s in top if rows[s]["pc"] >= MINPX}
 
 def first15_stats(syms, d):
