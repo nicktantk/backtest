@@ -58,7 +58,7 @@ def rank():
             tok = None
             while True:
                 p = dict(symbols=",".join(syms[j:j + 100]), timeframe="1Day", limit=10000,
-                         start=str(w0), end=str(w1 + timedelta(days=1)))
+                         start=F.iso(F.at_et(w0, dtime(0))), end=F.iso(F.at_et(w1, dtime(20))))   # free plan: no data newer than 15 min
                 if tok: p["page_token"] = tok
                 r = F.data("/v1beta1/options/bars", params=p)
                 for k, bars in (r.get("bars") or {}).items():
