@@ -42,7 +42,14 @@ def rank():
                 p = dict(underlying_symbols=",".join(und), status=status, limit=10000,
                          expiration_date_gte=str(w0), expiration_date_lte=str(w1 + timedelta(days=EXP_PAD)))
                 if tok: p["page_token"] = tok
-                r = F.trade("GET", "/v2/options/contracts", params=p)
+                try:
+                    r = F.trade("GET", "/v2/options/contracts", params=p)
+                except RuntimeError as e:          # delisted pool names: drop them and retry
+                    if "invalid underlying symbols:" not in str(e): raise
+                    bad = set(str(e).split("invalid underlying symbols:")[1].split('"')[0].strip().split(","))
+                    und = [u for u in und if u not in bad]
+                    if not und: break
+                    continue
                 for c in r.get("option_contracts") or []: con[c["symbol"]] = c["underlying_symbol"]
                 tok = r.get("next_page_token")
                 if not tok: break
