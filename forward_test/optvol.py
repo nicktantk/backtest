@@ -18,7 +18,7 @@ backtest: the frozen gap rule (gap >= 7%, rvol >= 0.30, 09:30->09:45 move agrees
 Caveat: the option-volume list is from late 2026, so applying it to 2016-2023 picks names with hindsight.
 2024-2026 is the fairer comparison.
 """
-import csv, json, math, os, sys, time
+import csv, json, math, os, re, sys, time
 from datetime import date, timedelta, time as dtime
 import forward as F
 
@@ -53,7 +53,7 @@ def rank():
                 for c in r.get("option_contracts") or []: con[c["symbol"]] = c["underlying_symbol"]
                 tok = r.get("next_page_token")
                 if not tok: break
-        syms = list(con)
+        syms = [c for c in con if re.fullmatch(r"[A-Z]{1,5}\d{6,7}[CP]\d{8}", c)]   # drops adjusted (post-split) contracts like 1COIN...
         for j in range(0, len(syms), 100):
             tok = None
             while True:
