@@ -1,0 +1,1 @@
+{"logged": "2026-11-25T11:26:53-05:00", "start": "2026-11-25T10:06:40-05:00", "end": "2026-11-25T11:26:53-05:00", "leftover_start": ["position 0.5 SOL/USD"], "leftover_end": [], "n": 21, "statuses": {"closed": 21}, "exits": {"TP": 13, "SL": 8}, "anomalies": {}, "filled": 21, "pnl_usd_net": -5.45, "avg_entry_slip_bps": 0.09, "signal_trades": 9, "test_trades": 12}
