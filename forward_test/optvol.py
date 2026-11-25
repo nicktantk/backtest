@@ -34,6 +34,7 @@ def rank():
     pool = F.load_pool()
     F.log(f"pool {len(pool)}, window {w0} to {w1}")
     vol, ncon = {s: 0 for s in pool}, {s: 0 for s in pool}
+    bad_batches = 0
     for i in range(0, len(pool), 50):
         und = pool[i:i + 50]; con = {}
         for status in ("active", "inactive"):
@@ -60,7 +61,9 @@ def rank():
                 p = dict(symbols=",".join(syms[j:j + 100]), timeframe="1Day", limit=10000,
                          start=F.iso(F.at_et(w0, dtime(0))), end=F.iso(F.at_et(w1, dtime(20))))   # free plan: no data newer than 15 min
                 if tok: p["page_token"] = tok
-                r = F.data("/v1beta1/options/bars", params=p)
+                try: r = F.data("/v1beta1/options/bars", params=p)
+                except RuntimeError as e:          # one bad symbol must not kill a 50-minute run
+                    F.log("skipped bars batch:", str(e)[:200]); bad_batches += 1; break
                 for k, bars in (r.get("bars") or {}).items():
                     u = con.get(k)
                     if u in vol: vol[u] += sum(b["v"] for b in bars if w0 <= F.et_day(b["t"]) <= w1)
@@ -77,6 +80,7 @@ def rank():
         f.write(f"# Top {TOP} of gap_pool.txt by total listed-option volume (calls + puts), {w0} to {w1} "
                 f"({len(days)} sessions), Alpaca daily option bars. Frozen; built by optvol.py rank.\n")
         f.write("\n".join(ranked[:TOP]) + "\n")
+    F.log("skipped bars batches:", bad_batches)
     F.log("top 20:", ", ".join(f"{s} {vol[s] / len(days):,.0f}/day" for s in ranked[:20]))
 
 
