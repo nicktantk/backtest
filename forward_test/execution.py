@@ -9,7 +9,7 @@ crypto (crypto.py) can run the same steps.
 
 Every function returns plain dicts and writes them to the trade record `rec`, so a bug shows up in the log.
 """
-import json, math, os, time
+import json, math, os, time, uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
@@ -99,10 +99,11 @@ class CryptoAdapter(Adapter):
 
 # ---------------------------------------------------------------- orders
 class Exec:
-    def __init__(self, adapter, logs): self.a, self.L = adapter, logs
+    def __init__(self, adapter, logs, tag="fwd"): self.a, self.L, self.tag = adapter, logs, tag
 
     def submit(self, sym, side, typ, qty, limit=None, tif=None):
         body = {"symbol": sym, "qty": self.a.fmt_qty(qty), "side": side, "type": typ, "time_in_force": tif or self.a.tif}
+        body["client_order_id"] = f"{self.tag}-{uuid.uuid4().hex[:20]}"         # marks the order as this test's
         if limit is not None: body["limit_price"] = f"{limit:.10f}".rstrip("0").rstrip(".")
         try:
             o = trade("POST", "/v2/orders", json=body)
@@ -110,6 +111,8 @@ class Exec:
             self.L.write("orders", dict(event="reject", body=body, error=str(e)[:300])); raise
         self.L.write("orders", dict(event="submit", body=body, id=o.get("id"), status=o.get("status")))
         return o
+
+    def mine(self, o): return (o.get("client_order_id") or "").startswith(self.tag + "-")
 
     def get(self, oid): return trade("GET", f"/v2/orders/{oid}")
 
@@ -155,6 +158,7 @@ class Exec:
         step whose live spread is over max_spread. Records every attempt."""
         att = rec.setdefault("entry_attempts", [])
         got, cost = 0.0, 0.0
+        rec["qty_before"] = before = self.a.position_qty(sym)                 # someone else's holding: never sold
         cap = sig_mid + max_chase * (rec["sig_ask"] - rec["sig_bid"]) / 2
         mult = self.a.multiplier(sym)
         for frac in steps:
@@ -178,7 +182,7 @@ class Exec:
             if rec.get("status") != "skip_size": rec["status"] = "no_fill"
             return False
         fill = cost / got / mult
-        held = self.a.position_qty(sym)
+        held = self.a.position_qty(sym) - before
         rec.update(status="open", qty=got, qty_held=held, entry_fill=fill, entry_cost=round(cost, 4),
                    entry_slip_vs_mid=round(fill / sig_mid - 1, 6), entry_time=now_et().isoformat(timespec="seconds"))
         if abs(held - got) > 1e-9:
@@ -212,7 +216,9 @@ class Exec:
         """Sell what the BROKER says we hold (not what we think we bought). Default ladder matches forward.py:
         market, then a limit at the bid, then a limit at bid x 0.95, each with its own wait."""
         rec.update(exit_reason=reason, exit_trigger_mid=trig_mid, exit_trigger_time=now_et().isoformat(timespec="seconds"))
-        held = self.a.position_qty(sym)
+        now_held = self.a.position_qty(sym)
+        held = min(now_held - rec.get("qty_before", 0), rec.get("qty_held") or rec.get("qty") or 0)   # only what this trade added
+        rec["qty_seen_at_exit"] = now_held
         left = self.a.round_qty(sym, held) if held > 0 else 0
         rec["exit_qty_target"] = left
         if held > 0 and left == 0: self.anomaly(rec, "dust_below_min_size", f"holding {held}, below minimum order size")
@@ -234,7 +240,7 @@ class Exec:
             ex = value / sold / self.a.multiplier(sym)
             rec.update(exit_fill=ex, exit_time=now_et().isoformat(timespec="seconds"),
                        exit_slip_vs_trigger=round(ex / trig_mid - 1, 6) if trig_mid else None,
-                       pnl_pct=round(ex / rec["entry_fill"] - 1, 6),
+                       pnl_pct=round(ex / rec["entry_fill"] - 1, 6) if rec.get("entry_fill") else None,
                        pnl_usd=round(value - rec["entry_fill"] * sold * self.a.multiplier(sym), 4),
                        pnl_usd_net=round(value - rec["entry_cost"], 4))     # after any fee taken in the asset
         rec["status"] = "closed" if left <= 1e-12 else "EXIT_NOT_FILLED"
@@ -243,9 +249,9 @@ class Exec:
     def post_checks(self, rec, sym):
         """After a trade: no position left above dust and no open orders on the symbol."""
         held = self.a.position_qty(sym); rec["qty_after"] = held
-        if self.a.round_qty(sym, held) > 0: self.anomaly(rec, "position_left_open", f"{held} {sym} still held")
+        if self.a.round_qty(sym, held - rec.get("qty_before", 0)) > 0: self.anomaly(rec, "position_left_open", f"{held} {sym} still held")
         oo = [o for o in (trade("GET", "/v2/orders", params={"status": "open", "limit": 500}) or [])
-              if o.get("symbol", "").replace("/", "") == sym.replace("/", "")]
+              if o.get("symbol", "").replace("/", "") == sym.replace("/", "") and self.mine(o)]
         if oo: self.anomaly(rec, "open_orders_left", f"{len(oo)} open orders on {sym}")
         if rec.get("exit_reason") == "SL" and rec.get("exit_fill") and rec["exit_fill"] > rec["entry_fill"]:
             self.anomaly(rec, "stop_exit_above_entry", "an SL exit filled above entry")

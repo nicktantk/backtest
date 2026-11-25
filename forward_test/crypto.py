@@ -13,7 +13,9 @@ exit ladder, logs, post-trade checks) runs many times a day instead of once ever
   Exit: TP +0.30% / SL -0.20% on the mid vs the actual fill, polled every 3 s, else time exit after HOLD_MIN.
         Ladder: market, limit at bid, limit at bid x 0.95.
   Checks after every trade: nothing held above dust, no open orders, exit prices on the right side.
-  At session start: any crypto position or open crypto order left over is an anomaly; it is cancelled/flattened.
+  At session start and end: this test's own leftover orders are cancelled and a trade a crashed run left open is
+    sold; each is logged as an anomaly. Coins or orders the test did not create are never touched: an exit only
+    sells what its own entry added on top of the holding seen just before the buy.
 
 Commands: session [--minutes N] | loop | summary [--since YYYY-MM-DD] | check | flatten
 Env: ALPACA_API_KEY_ID, ALPACA_API_SECRET_KEY (paper), optional TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
@@ -39,7 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOGDIR = os.path.join(HERE, "log", "crypto")
 L = X.Logs(LOGDIR)
 A = X.CryptoAdapter()
-E = X.Exec(A, L)
+E = X.Exec(A, L, tag="ctest")                # every order carries client_order_id ctest-...
+OPEN = os.path.join(LOGDIR, "open_trade.json")   # a trade still open, so a crashed run can be cleaned up next time
 
 
 def tg(text):
@@ -79,8 +82,9 @@ def run_trade(sym, kind, info, deadline):
     try:
         q = E.spread_check(rec, sym, MAX_SPREAD)
         if not q: return rec
-        if not E.enter(rec, sym, BUDGET, q["mid"], max_spread=MAX_SPREAD):
-            return rec
+        ok = E.enter(rec, sym, BUDGET, q["mid"], max_spread=MAX_SPREAD)
+        if rec.get("qty"): json.dump(rec, open(OPEN, "w"), default=str)       # anything bought is tracked
+        if not ok: return rec
         E.brackets(rec, TP, SL)
         end = min(now_et() + timedelta(minutes=HOLD_MIN), deadline)
         reason, trig = E.monitor(rec, sym, end, POLL_S, qlog=lambda r: L.write("quotes", dict(trade_id=rec["id"], **r)))
@@ -95,35 +99,32 @@ def run_trade(sym, kind, info, deadline):
             if rec.get("entry_fill"): E.post_checks(rec, sym)
         except Exception as e: E.anomaly(rec, "post_check_failed", str(e)[:200])
         save_trade(rec)
+        if rec.get("status") in ("closed", "skip_spread", "skip_no_quote", "skip_size", "no_fill", "skip_crossed_quote") and os.path.exists(OPEN):
+            os.remove(OPEN)
         log("trade", rec.get("status"), sym, kind, rec.get("exit_reason"), rec.get("pnl_pct"), rec.get("anomalies"))
         if rec.get("anomalies"):
             tg(f"Crypto test ANOMALY on {sym} ({kind}): {', '.join(rec['anomalies'])}. Status {rec.get('status')}. Trade id {rec['id']}.")
     return rec
 
 
-def crypto_positions():
-    return [p for p in (trade("GET", "/v2/positions") or []) if p.get("asset_class") == "crypto"]
-
-def crypto_open_orders():
-    return [o for o in (trade("GET", "/v2/orders", params={"status": "open", "limit": 500}) or [])
-            if o.get("asset_class") == "crypto"]
-
 def reconcile(note):
-    """Cancel leftover crypto orders and flatten leftover positions; each one is an anomaly."""
+    """Cancel this test's own leftover orders (client_order_id ctest-...) and sell what a crashed earlier
+    trade left behind (open_trade.json). Never touches orders or coins that this test did not create.
+    Each leftover is an anomaly."""
     found = []
-    for o in crypto_open_orders():
-        found.append(f"open order {o['side']} {o['qty']} {o['symbol']}"); E.cancel(o["id"])
-    time.sleep(2)
-    for p in crypto_positions():
-        sym = p["symbol"] if "/" in p["symbol"] else p["symbol"][:-3] + "/USD"
-        if A.round_qty(sym, float(p["qty"])) <= 0: continue          # dust from fees, can't be sold
-        found.append(f"position {p['qty']} {sym}")
-        rec = dict(id=uuid.uuid4().hex[:10], sym=sym, kind="flatten", entry_fill=float(p["avg_entry_price"]),
-                   entry_cost=float(p["cost_basis"]), qty=float(p["qty"]))
-        E.exit(rec, sym, "FLATTEN", None, LADDER); save_trade(rec)
+    for o in trade("GET", "/v2/orders", params={"status": "open", "limit": 500}) or []:
+        if o.get("asset_class") == "crypto" and E.mine(o):
+            found.append(f"open order {o['side']} {o['qty']} {o['symbol']}"); E.cancel(o["id"])
+    if os.path.exists(OPEN):
+        time.sleep(2)
+        rec = json.load(open(OPEN)); sym = rec["sym"]
+        found.append(f"unclosed trade {rec['id']} {rec.get('qty_held') or rec.get('qty')} {sym} (status {rec.get('status')})")
+        rec.update(kind="cleanup", cleanup_of=rec["id"], id=uuid.uuid4().hex[:10])
+        E.exit(rec, sym, "CLEANUP", None, LADDER); save_trade(rec)
+        if rec["status"] == "closed": os.remove(OPEN)
     if found:
         L.write("anomalies", dict(kind=f"leftover_{note}", detail="; ".join(found)))
-        tg(f"Crypto test ANOMALY: left over at {note}: " + "; ".join(found) + ". Cancelled / sold.")
+        tg(f"Crypto test ANOMALY: left over at {note}: " + "; ".join(found) + ". Cleaned up.")
     return found
 
 
@@ -181,7 +182,7 @@ def fmt_tally(s):
 def summary(since=None):
     p = os.path.join(LOGDIR, "trades.jsonl")
     rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
-    rows = [r for r in rows if r.get("kind") != "flatten" and (not since or r.get("signal_time", "") >= since)]
+    rows = [r for r in rows if r.get("kind") != "cleanup" and (not since or r.get("signal_time", "") >= since)]
     print(fmt_tally(tally(rows)))
 
 def check():
@@ -202,7 +203,7 @@ if __name__ == "__main__":
                 except Exception as e: tg(f"ERROR in crypto test session: {type(e).__name__}: {str(e)[:300]}"); time.sleep(60)
         elif cmd == "summary": summary(sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else None)
         elif cmd == "check": check()
-        elif cmd == "flatten": reconcile("manual flatten")
+        elif cmd == "flatten": reconcile("manual cleanup")
         else: print(__doc__)
     except Exception as e:
         tg(f"ERROR in crypto test ({cmd}): {type(e).__name__}: {str(e)[:300]}")

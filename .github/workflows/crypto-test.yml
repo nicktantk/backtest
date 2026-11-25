@@ -44,9 +44,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests
-      - name: Restore log from the crypto-test-log branch
+      - name: Restore log from the crypto-log branch
         run: |
-          if git fetch -q origin crypto-test-log; then git checkout FETCH_HEAD -- forward_test/log/crypto || true; fi
+          if git fetch -q origin crypto-log; then git checkout FETCH_HEAD -- forward_test/log/crypto || true; fi
       - name: Run
         working-directory: forward_test
         run: |
@@ -57,7 +57,7 @@ jobs:
         if: always()
         working-directory: forward_test
         run: python -u crypto.py summary || true
-      - name: Save log to the crypto-test-log branch
+      - name: Save log to the crypto-log branch
         if: always()
         run: |
           [ -d forward_test/log/crypto ] || exit 0
@@ -66,13 +66,13 @@ jobs:
           rm -rf "$RUNNER_TEMP/clog" && cp -r forward_test/log/crypto "$RUNNER_TEMP/clog"
           git stash -u -q || true
           for i in 1 2 3 4; do
-            if git fetch -q origin crypto-test-log; then git checkout -q -f -B crypto-test-log FETCH_HEAD
-            else git checkout -q -f --orphan crypto-test-log && git rm -rf -q . || true; fi
+            if git fetch -q origin crypto-log; then git checkout -q -f -B crypto-log FETCH_HEAD
+            else git checkout -q -f --orphan crypto-log && git rm -rf -q . || true; fi
             rm -rf forward_test/log/crypto && mkdir -p forward_test/log && cp -r "$RUNNER_TEMP/clog" forward_test/log/crypto
             git add forward_test/log/crypto
             git diff --cached --quiet && exit 0
             git commit -q -m "Crypto test log $(date +%F_%H%M)"
-            git push -q origin crypto-test-log && exit 0
+            git push -q origin crypto-log && exit 0
             sleep $((i*5))
           done
           exit 1
