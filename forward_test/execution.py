@@ -10,6 +10,7 @@ crypto (crypto.py) can run the same steps.
 Every function returns plain dicts and writes them to the trade record `rec`, so a bug shows up in the log.
 """
 import json, math, os, time, uuid
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
@@ -81,13 +82,13 @@ class CryptoAdapter(Adapter):
         return dict(bid=q["bp"], ask=q["ap"], mid=(q["bp"] + q["ap"]) / 2, t=q.get("t"))
 
     def round_px(self, sym, px, up):
-        inc = self.asset(sym)["px_inc"]; n = px / inc
-        n = math.ceil(n - 1e-9) if up else math.floor(n + 1e-9)
-        return round(n * inc, 10)
+        """Decimal rounding to the asset's increment: float floor(px / 1e-9) turned 57951.35 into 57951.349999999."""
+        inc = Decimal(repr(self.asset(sym)["px_inc"]))
+        return float(Decimal(repr(round(px, 9))).quantize(inc, rounding=ROUND_CEILING if up else ROUND_FLOOR))
 
     def round_qty(self, sym, qty):
-        a = self.asset(sym); q = math.floor(qty / a["qty_inc"] + 1e-9) * a["qty_inc"]
-        q = round(q, 9)
+        a = self.asset(sym)
+        q = float(Decimal(repr(round(qty, 12))).quantize(Decimal(repr(a["qty_inc"])), rounding=ROUND_FLOOR))
         return q if q >= a["min_qty"] and q > 0 else 0
 
     def position_qty(self, sym):
@@ -203,6 +204,7 @@ class Exec:
         n = 0
         while True:
             q = self.a.quote(sym); t = now_et()
+            if q: rec.update(exit_trigger_bid=q["bid"], exit_trigger_ask=q["ask"])     # to measure exit slippage vs the bid
             if t >= deadline: return "TIME", (q or {}).get("mid")
             if q:
                 n += 1
@@ -240,6 +242,7 @@ class Exec:
             ex = value / sold / self.a.multiplier(sym)
             rec.update(exit_fill=ex, exit_time=now_et().isoformat(timespec="seconds"),
                        exit_slip_vs_trigger=round(ex / trig_mid - 1, 6) if trig_mid else None,
+                       exit_slip_vs_bid=round(ex / rec["exit_trigger_bid"] - 1, 6) if rec.get("exit_trigger_bid") else None,
                        pnl_pct=round(ex / rec["entry_fill"] - 1, 6) if rec.get("entry_fill") else None,
                        pnl_usd=round(value - rec["entry_fill"] * sold * self.a.multiplier(sym), 4),
                        pnl_usd_net=round(value - rec["entry_cost"], 4))     # after any fee taken in the asset

@@ -137,7 +137,7 @@ def session(minutes):
     trades, last_trade = [], start
     while True:
         t = now_et()
-        if t + timedelta(minutes=HOLD_MIN + EXIT_RESERVE_MIN) > end: break
+        if t + timedelta(minutes=EXIT_RESERVE_MIN + 2) > end: break     # a trade's hold is cut to fit the session
         fired = None
         for sym in SYMS:
             try: ok, info = signal(sym)
