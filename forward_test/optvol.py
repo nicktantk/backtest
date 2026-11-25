@@ -138,7 +138,7 @@ def backtest():
     D["rank"] = D.groupby("date").dv20.rank(ascending=False)
     D["dv"] = (D["rank"] <= 300) & (D.pc >= MINPX)
     D["ov"] = D.ticker.isin(set(top)) & (D.pc >= MINPX)
-    C = D[(D.dv | D.ov) & (D.gap.abs() >= GAP)]
+    C = D[(D.dv | D.ov) & (D.gap.abs() >= GAP) & (D.date < F.now_et().date())]   # today: SIP not 15 min old yet
     F.log(f"candidates {len(C)} on {C.date.nunique()} days")
     rows = []
     for n, (day, gr) in enumerate(C.groupby("date")):
