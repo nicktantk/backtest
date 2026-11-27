@@ -3,7 +3,7 @@
 Forward test of the gap rule from the backtest (`nvda-pattern-backtest`, PR #2). **Alpaca paper account only**: the script hard-codes `paper-api.alpaca.markets`. Code: `forward.py`. Scheduler: `.github/workflows/tsla-forward.yml`.
 
 ## The rule (frozen from `gap_scan.py`: gap 7%, volume 0.30)
-- **Universe:** the top 300 stocks of `gap_pool.txt` by 20-day average dollar volume as of the prior close, prior close $10 or more. The pool is S&P 500 members since 2016 plus about 100 high option-volume names, the same pool as the backtest.
+- **Universe:** a fixed list of the top 300 stocks of `gap_pool.txt` by listed-option volume (calls + puts, Sep 30 to Nov 24 2026, Alpaca daily option bars), in `optvol_top300.txt`, with prior close $10 or more. It is frozen, not updated daily; `optvol.py rank` rebuilds it. (Before 2026-11-25 the universe was the top 300 of the pool by 20-day dollar volume each day.) Backtest of both universes: `optvol.py backtest`, results in `log/optvol/` on the log branch.
 - **Gap:** today's official open is 7% or more above or below the prior close.
 - **Volume:** the stock's volume from 09:30:00 to 09:44:59 is at least **0.30 times its average full-day volume over the previous 20 trading days**. A normal first 15 minutes is about 4-9% of a day's volume, depending on the stock, so this is roughly 3-7x the stock's normal first 15 minutes. The log records that ratio as `x_normal`.
 - **Direction:** the 09:30 to 09:45 move is in the same direction as the gap.
@@ -11,8 +11,9 @@ Forward test of the gap rule from the backtest (`nvda-pattern-backtest`, PR #2).
 - **Trade:** gap up buys calls, gap down buys puts.
 - **Size:** whole contracts worth up to **10% of paper account equity** at entry. If one contract costs more than that, the trade is skipped and logged as `skip_size`.
 - **Contract:** nearest expiry at least 2 trading days out (the backtest modelled 2 trading days), delta closest to 0.50.
-- **Entry:** limit buy at the mid, raised toward the ask once a minute. No fill by 09:50 means no trade.
-- **Exit:** the job polls the option quote every 10 s. It sells all contracts at +50% or -30% on the mid versus the average fill, otherwise at 11:30 ET.
+- **Spread filter:** if the option's bid-ask spread is wider than **10% of the mid** at signal time, the trade is skipped and logged as `skip_spread`. (Added after 2026-11-25: HPQ calls were quoted 0.40/1.32, a 107% spread, so a fill near the ask was already -34% on the mid and stopped out at once.)
+- **Entry:** limit buy at the mid, raised once a minute to at most mid + 1/4 of the spread (never to the ask). Unfilled orders are cancelled; no fill by 09:50 means no trade.
+- **Exit:** the job polls the option quote every 10 s. It sells all contracts at +50% or -30% on the mid versus the actual average fill price (not the signal mid), otherwise at 11:30 ET.
 
 The TSLA candle count (11+ of 15, with 9+ and 12+) is still computed and logged as a **shadow signal with no orders**, so it can be compared later.
 

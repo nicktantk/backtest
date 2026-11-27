@@ -1,8 +1,8 @@
 """
 Paper forward test of the gap + heavy volume rule from the backtest (nvda-pattern-backtest, PR #2).
 
-  Gap rule (gap_scan.py, frozen gap >= 7%, rvol >= 0.30): universe = top 300 of the pool
-    (gap_pool.txt) by 20-day average dollar volume as of the prior close, prior close >= $10.
+  Gap rule (gap_scan.py, frozen gap >= 7%, rvol >= 0.30): universe = the fixed top 300 stocks by
+    option volume (optvol_top300.txt, built once by optvol.py rank), prior close >= $10.
     gap  = today's open / prior close - 1, |gap| >= 7%
     rvol = 09:30-09:44 volume / average DAILY volume of the prior 20 sessions, >= 0.30
            (a normal first 15 min is ~4-9% of a day, so 0.30 is ~3-7x normal)
@@ -13,7 +13,8 @@ Paper forward test of the gap + heavy volume rule from the backtest (nvda-patter
   signal only, with no orders, and evaluated the next morning from option bars.
 
   Contract: nearest expiry at least 2 trading days out (the backtest modelled 2 trading days),
-  delta closest to 0.50. Entry: limit at mid, stepped toward the ask each minute until 09:50.
+  delta closest to 0.50. Skipped if the spread is > 10% of the mid. Entry: limit at mid, raised each
+  minute to at most mid + 1/4 spread, until 09:50.
   Exit: +50% / -30% on the option mid vs the fill, polled every 10 s, else sell at 11:30 ET.
 
 Commands: cron | run | evaluate | check | summary [--since YYYY-MM-DD] | telegram-test
@@ -36,6 +37,8 @@ GAP_MIN, RVOL_MIN, TOPN, MINPX = 0.07, 0.30, 300, 10.0
 TP, SL = 0.50, -0.30
 SIZE_PCT = 0.10                    # each trade buys whole contracts worth up to 10% of paper equity; skipped if 1 contract costs more
 EXIT_AT, ENTRY_GIVE_UP, POLL_S = dtime(11, 30), dtime(9, 50), 10
+SPREAD_MAX = 0.10          # skip the trade if (ask - bid) / mid is wider than this
+ENTRY_STEPS = (0.0, 0.25, 0.5)  # limit = mid + step x half-spread; never pays more than mid + 1/4 of the spread
 OPT_FEED = os.environ.get("ALPACA_OPTIONS_FEED", "indicative")
 STOCK_FEED = os.environ.get("ALPACA_STOCK_FEED", "iex")
 MIN_DTE = 2
@@ -206,17 +209,25 @@ def load_pool():
     with open(os.path.join(HERE, "gap_pool.txt")) as f:
         return [l.strip().replace("-", ".") for l in f if l.strip() and not l.startswith("#")]
 
+def load_optvol_top():
+    """The frozen option-volume universe (optvol_top300.txt, built once by optvol.py rank), or None."""
+    f = os.path.join(HERE, "optvol_top300.txt")
+    if not os.path.exists(f): return None
+    with open(f) as fh: return [l.strip() for l in fh if l.strip() and not l.startswith("#")]
+
 def gap_universe(d):
-    """Top 300 of the pool by 20-day average dollar volume as of the prior close, prior close >= $10.
+    """The fixed top 300 stocks by option volume (optvol_top300.txt) with prior close >= $10. Falls back to
+    the old universe (top 300 of the pool by 20-day dollar volume) only if that file is missing.
     Returns {sym: dict(pc, v20, dv20)} from SIP daily bars (prior sessions only, so no paid feed needed)."""
     prev = [x for x in trading_days(d - timedelta(days=45), d) if x < d][-20:]
-    D = bars_multi(load_pool(), "1Day", at_et(prev[0], dtime(0)), at_et(prev[-1], dtime(23)), "sip", "split")
+    fixed = load_optvol_top()
+    D = bars_multi(fixed or load_pool(), "1Day", at_et(prev[0], dtime(0)), at_et(prev[-1], dtime(23)), "sip", "split")
     rows = {}
     for s, b in D.items():
         b = [x for x in b if et_day(x["t"]) in set(prev)]
         if len(b) < 20 or et_day(b[-1]["t"]) != prev[-1]: continue
         rows[s] = dict(pc=b[-1]["c"], v20=sum(x["v"] for x in b) / 20, dv20=sum(x["c"] * x["v"] for x in b) / 20)
-    top = sorted(rows, key=lambda s: -rows[s]["dv20"])[:TOPN]
+    top = list(rows) if fixed else sorted(rows, key=lambda s: -rows[s]["dv20"])[:TOPN]
     return {s: rows[s] for s in top if rows[s]["pc"] >= MINPX}
 
 def first15_stats(syms, d):
@@ -310,15 +321,24 @@ def settle(o):
     return q, (float(o["filled_avg_price"]) if q else 0.0)
 
 def enter(rec, sym, budget):
-    """Buy as many whole contracts as fit in `budget` dollars: limit at mid, stepped toward the ask once a
-    minute until 09:50. Skips the trade if one contract costs more than the budget."""
+    """Buy as many whole contracts as fit in `budget` dollars. Limit at the mid, raised once a minute to at most
+    mid + 1/4 of the spread (ENTRY_STEPS); never chases to the ask. Skips the trade if the spread is wider than
+    SPREAD_MAX of the mid, or if one contract costs more than the budget. Unfilled orders are cancelled at 09:50."""
     d = date.fromisoformat(rec["date"]); rec["entry_attempts"] = []
-    got, cost = 0, 0.0
-    for frac in (0.0, 0.25, 0.5, 1.0):
+    got, cost, step, wide = 0, 0.0, 0, None
+    while step < len(ENTRY_STEPS):
         if now_et() >= at_et(d, ENTRY_GIVE_UP): break
         q = opt_quote(sym)
         if not q: time.sleep(5); continue
-        px_raw = q["mid"] + frac * (q["ask"] - q["mid"])
+        spread = (q["ask"] - q["bid"]) / q["mid"] if q["mid"] > 0 else 9.99
+        if spread > SPREAD_MAX:
+            wide = round(spread, 3)
+            if got == 0 and step == 0 and not rec["entry_attempts"]:
+                rec.update(status="skip_spread", spread=wide,
+                           note=f"spread {q['bid']:.2f}/{q['ask']:.2f} = {spread:.0%} of mid > {SPREAD_MAX:.0%}")
+                return False
+            time.sleep(15); continue          # widened mid-entry: wait for it to tighten, do not chase
+        px_raw = q["mid"] + ENTRY_STEPS[step] * (q["ask"] - q["mid"])
         n = int((budget - cost) // (tick_round(px_raw, up=True) * 100))
         if n < 1:
             if got == 0:
@@ -326,12 +346,15 @@ def enter(rec, sym, budget):
                 return False
             break
         o, px = submit_limit(sym, "buy", px_raw, up=True, qty=n)
-        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"], limit=px, qty=n)); save_day(rec)
+        rec["entry_attempts"].append(dict(time=now_et().strftime("%H:%M:%S"), bid=q["bid"], ask=q["ask"],
+                                          spread=round(spread, 3), limit=px, qty=n)); save_day(rec)
         f, avg = settle(wait_fill(o["id"], 60))
-        got += f; cost += f * avg * 100
+        got += f; cost += f * avg * 100; step += 1
         if f == n: break
     if got == 0:
-        rec["status"] = "no_fill"; return False
+        rec["status"] = "no_fill"
+        if wide: rec["note"] = f"no fill by 09:50 (spread widened to {wide:.0%})"
+        return False
     rec.update(qty=got, entry_fill=round(cost / got / 100, 4), entry_cost=round(cost, 2),
                entry_fill_time=now_et().strftime("%H:%M:%S"))
     return True
@@ -571,6 +594,8 @@ def summary(since=None, quiet=False):
     L.append(f"  same trades, backtest model: {agg(live, 'gap_pnl_model')}")
     sk = [r for r in days if r.get("status") == "skip_size"]
     if sk: L.append(f"  skipped (1 contract > 10% of equity): {len(sk)}")
+    sp = [r for r in days if r.get("status") == "skip_spread"]
+    if sp: L.append(f"  skipped (option spread > {SPREAD_MAX:.0%} of mid): {len(sp)}")
     for lab, key, rule in (("Gap", "gap_sig", "gap"), ("TSLA 9+ (shadow)", "tsla_sig9", "tsla"), ("TSLA 11+ (shadow)", "tsla_sig11", "tsla"), ("TSLA 12+ (shadow)", "tsla_sig12", "tsla")):
         rows = [r for r in days if r.get(key)]
         L.append(f"{lab} signals {len(rows)}: option bars {agg(rows, f'{rule}_pnl_bars')} | model {agg(rows, f'{rule}_pnl_model')}")
