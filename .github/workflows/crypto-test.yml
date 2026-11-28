@@ -4,12 +4,8 @@ name: Crypto execution test (Alpaca paper)
 # How the chaining works: a schedule fires every 30 minutes, and the concurrency group lets only one run go at a
 # time with one more waiting, so when a session ends the waiting run starts within about a minute. Extra
 # scheduled runs just replace the waiting one. Needs the repo to be public (unlimited Actions minutes).
+# Paused 2026-11-28 at Nicholas's request: no schedule, manual runs only.
 on:
-  schedule:
-    - cron: "*/30 * * * *"
-  push:
-    branches: [claude/project-thread-bhbvu1]
-    paths: [".github/workflows/crypto-test.yml"]
   workflow_dispatch:
     inputs:
       command:
