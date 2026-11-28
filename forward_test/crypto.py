@@ -12,7 +12,7 @@ exit ladder, logs, post-trade checks) runs many times a day instead of once ever
   Skip: spread > MAX_SPREAD of the mid at signal time.
   Entry: limit at mid, then mid + 1/4 and mid + 1/2 of the half-spread (so at most mid + 1/4 of the spread),
          re-quoted and repriced every 20 s, unfilled remainder cancelled.
-  Exit: TP +1.0% / SL -0.6% on the mid vs the actual fill, polled every 3 s, else sold after 45 minutes.
+  Exit: TP +1.0% / SL -0.6% on the mid vs the actual fill, polled every second, else sold after 45 minutes.
         Ladder: market, limit at bid, limit at bid x 0.95.
   Checks after every trade: nothing held above dust, no open orders, exit prices on the right side.
   At session start and end: this test's own leftover orders are cancelled and a trade a crashed run left open is
@@ -37,7 +37,7 @@ MAX_SPREAD = 0.002                  # 0.20% of mid (options use 10%; crypto majo
 JUMP_SIGMA = float(os.environ.get("CRYPTO_JUMP_SIGMA") or 3.0)   # |15-min move| >= 3x its 15-min std over the prior 24h
 JUMP_MIN = 0.006                    # and at least 0.6% in absolute terms
 RVOL_MIN = float(os.environ.get("CRYPTO_RVOL_MIN") or 3.0)       # 15-min volume >= 3x its average 15-min volume, prior 24h
-TP, SL, HOLD_MIN, POLL_S = 0.010, -0.006, 45, 3   # +1.0% / -0.6% on the mid vs fill, else sell after 45 min (gap rule: +50/-30)
+TP, SL, HOLD_MIN, POLL_S = 0.010, -0.006, 45, 1   # +1.0% / -0.6% on the mid vs fill, else sell after 45 min (gap rule: +50/-30)
 SYM_COOLDOWN_MIN = 60               # one trade per coin per hour, so one jump is not traded twice
 FORCE_AFTER_MIN = float(os.environ.get("CRYPTO_FORCE_AFTER_MIN") or 0)   # >0: forced execution-test trade after N quiet min
 COOLDOWN_S = 30
@@ -208,8 +208,8 @@ def session(minutes, report_every_h=6):
             elif r.get("status", "").startswith("skip") or r.get("status") == "no_fill":
                 tg(f"Crypto {sym}: no trade ({r.get('status')}{', ' + r['note'] if r.get('note') else ''}).")
             last_trade = now_et(); time.sleep(COOLDOWN_S)
-        else:
-            time.sleep(30)
+        else:                                   # the rule uses closed 1-min bars: scan 3 s after each minute closes
+            n = now_et(); time.sleep(60 - n.second - n.microsecond / 1e6 + 3)
         if now_et() - last_report >= timedelta(hours=report_every_h):
             tg(f"Crypto jump rule, last {report_every_h}h: {fmt_tally(tally([x for x in trades if x.get('signal_time', '') >= last_report.isoformat()]))}")
             last_report = now_et()
