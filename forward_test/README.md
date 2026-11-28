@@ -69,9 +69,13 @@ The order steps live in `execution.py` and are meant to be shared with `forward.
   exit only sells what its own buy added on top of what was already held, so coins you hold yourself are never sold.
   A trade left open by a crashed run is recorded in `open_trade.json` and sold at the next session start.
 
-Signal: at least 4 of the last 5 closed 1-minute bars up and +0.10% over the 5 minutes (long only, Alpaca crypto is
-spot). If nothing fires for 10 minutes, a forced `test` trade on BTC/USD runs the path anyway. $200 per trade.
-TP +0.30%, SL -0.20%, time exit after 8 minutes.
+Signal (jump rule, the crypto version of the gap + heavy volume rule; crypto never closes, so there is no
+overnight gap): on BTC, ETH, SOL, XRP, DOGE, AVAX, LINK and LTC, the last 15 minutes moved at least 3x that coin's
+normal 15-minute move over the prior 24h (and at least 0.6%), on at least 3x its normal 15-minute volume, and the
+last 5 minutes keep going the same way. Top 1 by |sigma| x volume. Up jumps are bought; down jumps are only logged
+and sent to Telegram, since Alpaca crypto is spot and can't be shorted. One trade per coin per hour. $200 a trade,
+TP +1.0%, SL -0.6% (the gap rule's +50/-30 shape), sold after 45 minutes. `python crypto.py scan-history 7` counts
+how often the rule would have fired in the last 7 days. Set `CRYPTO_FORCE_AFTER_MIN` to add forced test trades.
 
 Logs (branch `crypto-log`, folder `forward_test/log/crypto`): `trades.jsonl` (one line per attempt, with every
 entry step), `orders.jsonl` (every submit, reject and final state), `quotes.jsonl`, `anomalies.jsonl`, `sessions.jsonl`.
