@@ -1,19 +1,25 @@
 name: Crypto execution test (Alpaca paper)
 
-# Runs forward_test/crypto.py sessions: a frequent BTC/ETH/SOL signal (plus a forced test trade if nothing
-# fires for 10 min) so the shared order code in execution.py runs many times a day. Small paper size.
-# Actions minutes: each session costs its length plus ~1 min. No schedule is on by default, see README.
+# Runs the crypto jump rule (forward_test/crypto.py) around the clock in back-to-back ~5h45m sessions.
+# How the chaining works: a schedule fires every 30 minutes, and the concurrency group lets only one run go at a
+# time with one more waiting, so when a session ends the waiting run starts within about a minute. Extra
+# scheduled runs just replace the waiting one. Needs the repo to be public (unlimited Actions minutes).
 on:
+  schedule:
+    - cron: "*/30 * * * *"
+  push:
+    branches: [claude/project-thread-bhbvu1]
+    paths: [".github/workflows/crypto-test.yml"]
   workflow_dispatch:
     inputs:
       command:
         description: "session = trade for N minutes, check = account/asset/quote check, summary = tally, flatten = cancel/sell leftovers"
         default: session
         type: choice
-        options: [session, check, summary, flatten]
+        options: [session, check, summary, flatten, scan-history]
       minutes:
-        description: "session length in minutes"
-        default: "25"
+        description: "session length in minutes (max ~345)"
+        default: "345"
 
 permissions:
   contents: write
@@ -25,13 +31,13 @@ concurrency:
 jobs:
   crypto:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 360
     env:
       ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
       ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      CRYPTO_FORCE_AFTER_MIN: "10"
+      CRYPTO_FORCE_AFTER_MIN: "0"
       TZ: America/New_York
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +54,9 @@ jobs:
         working-directory: forward_test
         run: |
           CMD="${{ github.event.inputs.command || 'session' }}"
-          if [ "$CMD" = session ]; then python -u crypto.py session --minutes "${{ github.event.inputs.minutes || '25' }}"
+          if [ "${{ github.event_name }}" = push ]; then timeout 15m python -u crypto.py scan-history 7 || true; fi
+          if [ "$CMD" = session ]; then python -u crypto.py session --minutes "${{ github.event.inputs.minutes || '345' }}"
+          elif [ "$CMD" = scan-history ]; then python -u crypto.py scan-history 7
           else python -u crypto.py "$CMD"; fi
       - name: Print tally
         if: always()
