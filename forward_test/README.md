@@ -50,3 +50,42 @@ The job commits the log to the **`forward-test-log`** branch, in `forward_test/l
   - Alpaca's paid SIP plan removes this. Then add the repo Actions variable `ALPACA_STOCK_FEED` = `sip`.
 - **Option data and fills.** Option quotes come from the free `indicative` feed, not real-time OPRA. Paper fills are simulated, so they flatter slippage.
 - **Actions minutes.** A no-trade day costs about 35 minutes, a trade day about 2.3 hours. With about 8-9 trade days a month, that is roughly 1,800-1,900 minutes a month, which is at the 2,000-minute free limit for a private repo (GitHub Pro: 3,000).
+
+# Crypto execution test (24/7)
+
+`crypto.py` trades BTC/USD, ETH/USD and SOL/USD on the same Alpaca **paper** account, around the clock, so
+the order code gets exercised many times a day instead of once every few gap days. It is a test harness,
+not a strategy: with Alpaca's crypto fees (about 0.25% a side) it is expected to lose a little.
+
+The order steps live in `execution.py` and are meant to be shared with `forward.py`:
+- **Spread check:** skip if (ask - bid) / mid at signal time is over the limit (0.20% for crypto; the options
+  test uses 10%). A spread that widens during entry waits 15 s and does not chase.
+- **Entry:** limit at the mid, then mid + 1/4 and mid + 1/2 of the half-spread, re-quoted each step, never above
+  mid + 1/4 of the signal spread. Unfilled remainders are cancelled.
+- **Exits:** take-profit and stop are set from the **actual fill**, polled on the mid, plus a time exit. The exit
+  ladder is market, then limit at the bid, then limit at bid x 0.95.
+- **Checks after every trade:** nothing this test bought is still held, no open orders of its own remain, and
+  TP/SL exits filled on the right side of entry. Anything off is logged in `anomalies.jsonl` and sent to Telegram.
+- **Safety:** every order carries `client_order_id` `ctest-...`. The test only cancels its own orders, and an
+  exit only sells what its own buy added on top of what was already held, so coins you hold yourself are never sold.
+  A trade left open by a crashed run is recorded in `open_trade.json` and sold at the next session start.
+
+Signal (jump rule, the crypto version of the gap + heavy volume rule; crypto never closes, so there is no
+overnight gap): on BTC, ETH, SOL, XRP, DOGE, AVAX, LINK and LTC, the last 15 minutes moved at least 3x that coin's
+normal 15-minute move over the prior 24h (and at least 0.6%), on at least 3x its normal 15-minute volume, and the
+last 5 minutes keep going the same way. Top 1 by |sigma| x volume. Up jumps are bought; down jumps are only logged
+and sent to Telegram, since Alpaca crypto is spot and can't be shorted. One trade per coin per hour. $200 a trade,
+TP +1.0%, SL -0.6% (the gap rule's +50/-30 shape), sold after 45 minutes. `python crypto.py scan-history 7` counts
+how often the rule would have fired in the last 7 days. Set `CRYPTO_FORCE_AFTER_MIN` to add forced test trades.
+
+Logs (branch `crypto-log`, folder `forward_test/log/crypto`): `trades.jsonl` (one line per attempt, with every
+entry step), `orders.jsonl` (every submit, reject and final state), `quotes.jsonl`, `anomalies.jsonl`, `sessions.jsonl`.
+
+Run it:
+- **GitHub Actions:** Actions > Crypto execution test > Run workflow, `session` with a length in minutes. Each
+  session costs its length plus about a minute of Actions time.
+- **Your own computer (free, truly 24/7):** `pip install requests`, set `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`
+  (and the Telegram pair if wanted), then `cd forward_test && python crypto.py loop`. `python crypto.py summary` prints the tally.
+
+Limits: crypto is spot only, so this does not test option-chain selection, option tick sizes or option spreads.
+Crypto quotes are much tighter than gap-day options, so the spread-skip path rarely fires here.

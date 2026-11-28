@@ -1,0 +1,83 @@
+name: Crypto execution test (Alpaca paper)
+
+# Runs the crypto jump rule (forward_test/crypto.py) around the clock in back-to-back ~5h45m sessions.
+# How the chaining works: a schedule fires every 30 minutes, and the concurrency group lets only one run go at a
+# time with one more waiting, so when a session ends the waiting run starts within about a minute. Extra
+# scheduled runs just replace the waiting one. Needs the repo to be public (unlimited Actions minutes).
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  push:
+    branches: [claude/project-thread-bhbvu1]
+    paths: [".github/workflows/crypto-test.yml"]
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "session = trade for N minutes, check = account/asset/quote check, summary = tally, flatten = cancel/sell leftovers"
+        default: session
+        type: choice
+        options: [session, check, summary, flatten, scan-history]
+      minutes:
+        description: "session length in minutes (max ~345)"
+        default: "345"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crypto-test
+  cancel-in-progress: false
+
+jobs:
+  crypto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      CRYPTO_FORCE_AFTER_MIN: "0"
+      TZ: America/New_York
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Restore log from the crypto-log branch
+        run: |
+          if git fetch -q origin crypto-log; then git checkout FETCH_HEAD -- forward_test/log/crypto || true; fi
+      - name: Run
+        working-directory: forward_test
+        run: |
+          CMD="${{ github.event.inputs.command || 'session' }}"
+          if [ "${{ github.event_name }}" = push ]; then timeout 15m python -u crypto.py scan-history 7 || true; fi
+          if [ "$CMD" = session ]; then python -u crypto.py session --minutes "${{ github.event.inputs.minutes || '345' }}"
+          elif [ "$CMD" = scan-history ]; then python -u crypto.py scan-history 7
+          else python -u crypto.py "$CMD"; fi
+      - name: Print tally
+        if: always()
+        working-directory: forward_test
+        run: python -u crypto.py summary || true
+      - name: Save log to the crypto-log branch
+        if: always()
+        run: |
+          [ -d forward_test/log/crypto ] || exit 0
+          git config user.name "crypto-test-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf "$RUNNER_TEMP/clog" && cp -r forward_test/log/crypto "$RUNNER_TEMP/clog"
+          git stash -u -q || true
+          for i in 1 2 3 4; do
+            if git fetch -q origin crypto-log; then git checkout -q -f -B crypto-log FETCH_HEAD
+            else git checkout -q -f --orphan crypto-log && git rm -rf -q . || true; fi
+            rm -rf forward_test/log/crypto && mkdir -p forward_test/log && cp -r "$RUNNER_TEMP/clog" forward_test/log/crypto
+            git add forward_test/log/crypto
+            git diff --cached --quiet && exit 0
+            git commit -q -m "Crypto test log $(date +%F_%H%M)"
+            git push -q origin crypto-log && exit 0
+            sleep $((i*5))
+          done
+          exit 1
