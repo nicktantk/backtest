@@ -8,9 +8,6 @@ on:
       days:
         description: "days of 1-minute history"
         default: "60"
-  push:
-    branches: [claude/project-thread-bhbvu1]
-    paths: ["forward_test/crypto_research.py", ".github/workflows/crypto-research.yml"]
 
 permissions:
   contents: write
