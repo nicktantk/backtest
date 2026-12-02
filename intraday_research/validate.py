@@ -42,6 +42,6 @@ for k,r in T.iterrows():
     xb=(xs.get("bars") or {}).get(r.ticker) or []
     out.append(dict(r,contract=sym,expiry=exp,strike=float(c['strike_price']),spot=spot,spot_exit=xb[0]['o'] if xb else None,
         opt_entry=e[0]['vw'] if e else None,opt_entry_t=mins(e[0]['t']) if e else None,opt_exit=x[0]['vw'] if x else None,
-        opt_exit_t=mins(x[0]['t']) if x else None,n_bars=len(ob),entry_vol=e[0]['v'] if e else None,err=None if (e and x) else 'no_opt_bar'))
+        opt_exit_t=mins(x[0]['t']) if x else None,n_bars=len(ob),bars=json.dumps([[mins(b['t']),b['o'],b['h'],b['l'],b['c'],b['vw'],b['v']] for b in ob]),entry_vol=e[0]['v'] if e else None,err=None if (e and x) else 'no_opt_bar'))
     if k%100==0: print(k,len(T),flush=True); pd.DataFrame(out).to_csv('val_out.csv',index=False)
-pd.DataFrame(out).to_csv('val_out.csv',index=False); print('done')
+pd.DataFrame(out).to_csv(sys.argv[1] if len(sys.argv)>1 else 'val_out.csv',index=False); print('done')

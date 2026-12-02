@@ -26,7 +26,7 @@ jobs:
       - run: pip install requests numpy pandas
       - name: Fetch option bars
         working-directory: intraday_research
-        run: python -u validate.py
+        run: python -u validate.py val_out.csv
       - name: Commit result
         if: always()
         run: |
@@ -36,8 +36,8 @@ jobs:
           cp intraday_research/val_out.csv "$RUNNER_TEMP/val_out.csv"
           for i in 1 2 3; do
             git fetch -q origin ${{ github.ref_name }} && git checkout -q -f -B ${{ github.ref_name }} FETCH_HEAD
-            mkdir -p intraday_research/results && cp "$RUNNER_TEMP/val_out.csv" intraday_research/results/val_out.csv
-            git add intraday_research/results/val_out.csv
+            mkdir -p intraday_research/results && cp "$RUNNER_TEMP/val_out.csv" intraday_research/results/val_out_gap7.csv
+            git add intraday_research/results/val_out_gap7.csv
             git diff --cached --quiet && exit 0
             git commit -q -m "Real option bars for intraday backtest trades [skip ci]"
             git push -q origin HEAD:${{ github.ref_name }} && exit 0
