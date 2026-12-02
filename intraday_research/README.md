@@ -59,5 +59,5 @@ Bar VWAPs are trade prices, not quotes, so the "no spread" column is the floor o
 - Short-dated options only pay when the stock moves more than the option already prices in. After the open, the
   first-15/30-minute direction of liquid US stocks carries almost no information about the next 2-3 hours
   (0-9 bp of drift), so trend-riding entries are close to random and pay the spread every time.
-- The multi-day version (breakouts and gaps held for weeks with trailing stops, `../trend` work in this thread)
+- The multi-day version (breakouts and gaps held for weeks with trailing stops, `../multiday_trend_research`)
   had the same payoff shape and also failed to beat random entries; only bull-market drift in calls made money.
