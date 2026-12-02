@@ -24,6 +24,7 @@ SIGS={
  'fc5_atr10':lambda b,i: S.first_candle(b,i,5,0.10),
  'fc5_atr25':lambda b,i: S.first_candle(b,i,5,0.25),
  'gap15':    lambda b,i: S.gap_go(b,i,15,0.03),
+ 'rand15':   lambda b,i: S.rand15(b,i,15),
 }
 EXITS={'hold':{}, 'be1':dict(be_R=1), 'trail2':dict(trail_R=2), 'trail1':dict(trail_R=1), 'tp2':dict(tp_R=2), 'tp3be1':dict(tp_R=3,be_R=1)}
 def build(Xb,info):
@@ -48,14 +49,15 @@ def trades(days,sig,exn,exit_m=750,rv_min=0,topn=None,gap_min=0,dte=2,ivm=1.0):
             if b['m'][i]>=exit_m: continue
             # stop inside the entry bar -> stopped out at the stop
             # entered inside bar i at a stop order: if the same bar also reached the protective stop, assume stopped
-            if sig!='gap15' and ((side>0 and b['l'][i]<=st) or (side<0 and b['h'][i]>=st)):
+            if sig not in ('gap15','rand15') and ((side>0 and b['l'][i]<=st) or (side<0 and b['h'][i]>=st)):
                 j,xp,why,mfe=i,st,'stop',0
             else:
                 j,xp,why,mfe=E.ride(b,side,i,px,st,exit_m,**EXITS[exn])
-            m0=b['m'][i]+5 if sig!='gap15' else b['m'][i]+5
-            r,prem=E.option_ret(t,side,px,m0,xp,b['m'][j]+5 if why!='time' or xp!=b['o'][j] else b['m'][j],inf.iv*ivm*(1.3 if abs(gap)>=0.04 else 1.0),dte)
+            m0=b['m'][i]+5
+            m1=b['m'][j]+5 if why!='time' or xp!=b['o'][j] else b['m'][j]
+            r,prem=E.option_ret(t,side,px,m0,xp,m1,inf.iv*ivm*(1.3 if abs(gap)>=0.04 else 1.0),dte)
             rows.append(dict(ticker=t,date=d,side=side,gap=gap,rv5=rv5,rv15=rv15,entry_m=b['m'][i],px=px,stop=st,exit_px=xp,why=why,
-                             R=(xp-px)*side/abs(px-st),stock=(xp/px-1)*side,ret=r,prem=prem,mfe=mfe))
+                             R=(xp-px)*side/abs(px-st),m0=m0,m1=m1,iv=inf.iv,stock=(xp/px-1)*side,ret=r,prem=prem,mfe=mfe))
     T=pd.DataFrame(rows)
     if topn and len(T):
         T=T.sort_values('rv5',ascending=False).groupby('date').head(topn)

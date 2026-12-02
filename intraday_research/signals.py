@@ -43,3 +43,12 @@ def gap_go(b,info,k=15,g=0.03):
     if (c[n-1]-o[0])*side<=0: return []
     st=l[:n].min() if side>0 else h[:n].max()
     return [(side,n-1,c[n-1],st)]
+
+def rand15(b,info,k=15):
+    """Control: coin-flip direction at the close of minute k, stop at the opposite OR extreme."""
+    m,o,h,l,c=b['m'],b['o'],b['h'],b['l'],b['c']; n=k//5
+    if len(m)<n+2 or m[0]!=570: return []
+    side=1 if (int(c[n-1]*1000)+int(m[0]))%2 else -1
+    st=l[:n].min() if side>0 else h[:n].max()
+    if (c[n-1]-st)*side<=0: return []
+    return [(side,n-1,c[n-1],st)]
