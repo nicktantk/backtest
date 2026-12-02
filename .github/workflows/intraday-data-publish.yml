@@ -1,0 +1,35 @@
+name: Publish intraday research data to a branch
+
+# Copies the parquet files from the intraday data job's artifact onto the orphan branch
+# `intraday-data` (the artifact host is not reachable from the research container).
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vgpd7n]
+    paths: [".github/workflows/intraday-data-publish.yml"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: intraday-data
+          run-id: 46829523193
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: data
+      - name: Commit to intraday-data
+        run: |
+          ls -la data
+          git init -q repo && cd repo
+          git config user.name "intraday-data-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan intraday-data
+          mkdir -p data && cp ../data/*.parquet data/
+          git add data && git commit -q -m "Alpaca SIP 5-min bars on gap days, 2016-2026 (research data)"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -q -f origin intraday-data

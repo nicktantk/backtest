@@ -1,0 +1,45 @@
+name: Intraday research - real option bars check
+
+# Read-only: looks up historical option bars for backtest trades and commits the result CSV to the
+# research branch. No orders.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vgpd7n]
+    paths: [".github/workflows/intraday-validate.yml", "intraday_research/validate.py", "intraday_research/val_trades.csv"]
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests numpy pandas
+      - name: Fetch option bars
+        working-directory: intraday_research
+        run: python -u validate.py val_out.csv
+      - name: Commit result
+        if: always()
+        run: |
+          [ -f intraday_research/val_out.csv ] || exit 0
+          git config user.name "intraday-research-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp intraday_research/val_out.csv "$RUNNER_TEMP/val_out.csv"
+          for i in 1 2 3; do
+            git fetch -q origin ${{ github.ref_name }} && git checkout -q -f -B ${{ github.ref_name }} FETCH_HEAD
+            mkdir -p intraday_research/results && cp "$RUNNER_TEMP/val_out.csv" intraday_research/results/val_out_gap7.csv
+            git add intraday_research/results/val_out_gap7.csv
+            git diff --cached --quiet && exit 0
+            git commit -q -m "Real option bars for intraday backtest trades [skip ci]"
+            git push -q origin HEAD:${{ github.ref_name }} && exit 0
+            sleep 5
+          done
