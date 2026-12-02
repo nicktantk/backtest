@@ -1,0 +1,32 @@
+name: Intraday research data (Alpaca SIP 5-min)
+
+# Read-only market data download for the intraday options backtest: daily bars for the pool and
+# 09:30-12:35 ET 5-minute bars on gap days (plus every day for a few liquid names). No orders.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-vgpd7n]
+    paths: [".github/workflows/intraday-data.yml", "intraday_research/fetch.py"]
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests numpy pandas pyarrow
+      - name: Fetch
+        working-directory: intraday_research
+        run: python -u fetch.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intraday-data
+          path: intraday_research/data/*.parquet
+          retention-days: 14
